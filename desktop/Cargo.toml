@@ -1,0 +1,25 @@
+[package]
+name = "komadesk-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "KomaDesk — native desktop manga reader for MangaHub, MangaGeko & MangaKatana"
+authors = ["KomaDesk"]
+
+[[bin]]
+name = "komadesk"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = true }
+egui = "0.31"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "json"] }
+scraper = "0.22"
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }

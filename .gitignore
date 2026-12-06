@@ -1,0 +1,13 @@
+/target
+/node_modules
+/.next
+/out
+/build
+*.log
+.DS_Store
+.env*.local
+/desktop-preview.png
+/komadesk-data
+*.db-shm
+*.db-wal
+/src-tauri/target
