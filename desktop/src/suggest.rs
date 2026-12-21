@@ -302,6 +302,49 @@ struct Candidate {
     age_minutes: Option<f32>,
 }
 
+fn ingest_feed(
+    map: &mut HashMap<(SourceId, String), Candidate>,
+    items: &[MangaSummary],
+    is_popular: bool,
+    source_filter: Option<SourceId>,
+) {
+    let mut per_source: HashMap<SourceId, usize> = HashMap::new();
+    for item in items {
+        if let Some(sf) = source_filter {
+            if item.source != sf {
+                continue;
+            }
+        }
+        let rank = per_source.entry(item.source).or_insert(0);
+        *rank += 1;
+        let current_rank = *rank;
+        let key = (item.source, item.slug.clone());
+        let age = parse_age_minutes(&item.description)
+            .or_else(|| parse_age_minutes(&item.latest_chapter_text));
+
+        if let Some(existing) = map.get_mut(&key) {
+            if is_popular && existing.popular_rank == 0 {
+                existing.popular_rank = current_rank;
+            } else if !is_popular && existing.latest_rank == 0 {
+                existing.latest_rank = current_rank;
+            }
+            if existing.age_minutes.is_none() {
+                existing.age_minutes = age;
+            }
+        } else {
+            map.insert(
+                key,
+                Candidate {
+                    manga: item.clone(),
+                    popular_rank: if is_popular { current_rank } else { 0 },
+                    latest_rank: if !is_popular { current_rank } else { 0 },
+                    age_minutes: age,
+                },
+            );
+        }
+    }
+}
+
 /// Ranks live `popular` + `latest` feeds (plus cached fallback) across 4 timeframes
 /// with source interleaving, matching test_build_2/src/lib/featured.ts.
 pub fn rank_trending_feeds(
@@ -313,50 +356,12 @@ pub fn rank_trending_feeds(
 ) -> Vec<RankedManga> {
     let mut map: HashMap<(SourceId, String), Candidate> = HashMap::new();
 
-    let mut ingest = |items: &[MangaSummary], is_popular: bool| {
-        let mut per_source: HashMap<SourceId, usize> = HashMap::new();
-        for item in items {
-            if let Some(sf) = source_filter {
-                if item.source != sf {
-                    continue;
-                }
-            }
-            let rank = per_source.entry(item.source).or_insert(0);
-            *rank += 1;
-            let current_rank = *rank;
-            let key = (item.source, item.slug.clone());
-            let age = parse_age_minutes(&item.description)
-                .or_else(|| parse_age_minutes(&item.latest_chapter_text));
-
-            if let Some(existing) = map.get_mut(&key) {
-                if is_popular && existing.popular_rank == 0 {
-                    existing.popular_rank = current_rank;
-                } else if !is_popular && existing.latest_rank == 0 {
-                    existing.latest_rank = current_rank;
-                }
-                if existing.age_minutes.is_none() {
-                    existing.age_minutes = age;
-                }
-            } else {
-                map.insert(
-                    key,
-                    Candidate {
-                        manga: item.clone(),
-                        popular_rank: if is_popular { current_rank } else { 0 },
-                        latest_rank: if !is_popular { current_rank } else { 0 },
-                        age_minutes: age,
-                    },
-                );
-            }
-        }
-    };
-
-    ingest(popular, true);
-    ingest(latest, false);
+    ingest_feed(&mut map, popular, true, source_filter);
+    ingest_feed(&mut map, latest, false, source_filter);
 
     // Fallback to cached DB summaries only if live feeds haven't populated yet
     if map.is_empty() {
-        ingest(cached, true);
+        ingest_feed(&mut map, cached, true, source_filter);
     }
 
     let inv_rank = |r: usize| -> f32 {
