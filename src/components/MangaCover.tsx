@@ -1,78 +1,65 @@
-"use client";
-
-import { useState } from "react";
-import { isValidSourceId, toProxiedImageUrl, type SourceId } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { BookOpen } from "lucide-react";
+import { asset } from "../lib/types";
 
 interface MangaCoverProps {
-  src: string;
-  fallbackSrc?: string;
-  sourceId: string;
-  alt: string;
+  coverUrl: string;
+  fallbackCover?: string;
+  title: string;
   className?: string;
-  priority?: boolean;
-}
-
-function CoverImg({
-  resolved,
-  fallbackSrc,
-  alt,
-  priority,
-}: {
-  resolved: string;
-  fallbackSrc: string;
-  alt: string;
-  priority: boolean;
-}) {
-  const [useFallback, setUseFallback] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  const imgSrc = useFallback ? fallbackSrc : resolved;
-
-  return (
-    <>
-      {!loaded && <div className="absolute inset-0 skeleton-shimmer" />}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={imgSrc}
-        alt={alt}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          if (!useFallback && resolved !== fallbackSrc) {
-            setUseFallback(true);
-          } else {
-            setLoaded(true);
-          }
-        }}
-        className={`h-full w-full object-cover transition-all duration-300 ${
-          loaded ? "opacity-100" : "opacity-0"
-        }`}
-      />
-    </>
-  );
+  aspectRatio?: "2/3" | "3/4" | "square";
+  size?: "sm" | "md" | "lg" | "xl";
 }
 
 export function MangaCover({
-  src,
-  fallbackSrc = "/images/cover-kurogane.png",
-  sourceId,
-  alt,
+  coverUrl,
+  fallbackCover = asset("images/cover-kurogane.png"),
+  title,
   className = "",
-  priority = false,
+  aspectRatio = "2/3",
 }: MangaCoverProps) {
-  const sid: SourceId = isValidSourceId(sourceId) ? sourceId : "mangakatana";
-  const resolved = toProxiedImageUrl(src, sid);
+  const [src, setSrc] = useState(coverUrl || fallbackCover);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setSrc(coverUrl || fallbackCover);
+    setHasError(false);
+  }, [coverUrl, fallbackCover]);
+
+  const handleError = () => {
+    if (!hasError) {
+      setHasError(true);
+      setSrc(fallbackCover);
+    }
+  };
+
+  const aspectClass =
+    aspectRatio === "2/3"
+      ? "aspect-[2/3]"
+      : aspectRatio === "3/4"
+      ? "aspect-[3/4]"
+      : "aspect-square";
 
   return (
-    <div className={`relative overflow-hidden bg-[#14171C] ${className}`}>
-      <CoverImg
-        key={resolved}
-        resolved={resolved}
-        fallbackSrc={fallbackSrc}
-        alt={alt}
-        priority={priority}
+    <div
+      className={`relative overflow-hidden rounded-lg bg-[#14171c] border border-[#22262e] shadow-md group ${aspectClass} ${className}`}
+    >
+      <img
+        src={src}
+        alt={title}
+        loading="lazy"
+        onError={handleError}
+        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
       />
+      {/* Subtle inner dark gradient for text contrast */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity" />
+
+      {/* Fallback Icon if broken */}
+      {hasError && (
+        <div className="absolute bottom-2 right-2 p-1 rounded bg-black/60 text-slate-400">
+          <BookOpen className="w-3.5 h-3.5" />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,85 +1,92 @@
-"use client";
-
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useContext, useState, useCallback } from "react";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 
-type ToastVariant = "success" | "error" | "info";
-
-interface ToastItem {
+export interface ToastItem {
   id: string;
-  message: string;
-  detail?: string;
-  variant: ToastVariant;
+  type?: "success" | "error" | "info";
+  title: string;
+  description?: string;
+  duration?: number;
 }
 
 interface ToastContextValue {
-  toast: (message: string, opts?: { detail?: string; variant?: ToastVariant }) => void;
+  toast: (options: Omit<ToastItem, "id">) => void;
 }
 
-const ToastContext = createContext<ToastContextValue>({
-  toast: () => {},
-});
-
-export function useToast() {
-  return useContext(ToastContext);
-}
+const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [items, setItems] = useState<ToastItem[]>([]);
-
-  const dismiss = useCallback((id: string) => {
-    setItems((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const toast = useCallback(
-    (message: string, opts?: { detail?: string; variant?: ToastVariant }) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const variant = opts?.variant ?? "info";
-      setItems((prev) => [...prev.slice(-3), { id, message, detail: opts?.detail, variant }]);
+    ({
+      title,
+      description,
+      type = "success",
+      duration = 3500,
+    }: Omit<ToastItem, "id">) => {
+      const id = Math.random().toString(36).slice(2, 9);
+      setToasts((prev) => [...prev, { id, title, description, type, duration }]);
+
       setTimeout(() => {
-        setItems((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
     },
     []
   );
 
+  const dismiss = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
-      <div
-        className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none max-w-sm w-full"
-        aria-live="polite"
-      >
-        {items.map((item) => (
+      {/* Fixed bottom-right toast stack */}
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+        {toasts.map((t) => (
           <div
-            key={item.id}
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-[#2A2F3A] bg-[#14171C]/95 px-4 py-3 shadow-2xl shadow-black/60 backdrop-blur-md transition-all"
+            key={t.id}
+            className="pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl bg-[#14171c] border border-[#22262e] shadow-2xl shadow-black/60 text-slate-100 transition-all animate-in fade-in slide-in-from-bottom-2 duration-200"
           >
-            {item.variant === "success" && (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-            )}
-            {item.variant === "error" && (
-              <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
-            )}
-            {item.variant === "info" && (
-              <Info className="h-4 w-4 text-[#FF7A50] shrink-0 mt-0.5" />
-            )}
+            <div className="mt-0.5 shrink-0">
+              {t.type === "success" && (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              )}
+              {t.type === "error" && (
+                <AlertCircle className="w-4 h-4 text-rose-400" />
+              )}
+              {t.type === "info" && (
+                <Info className="w-4 h-4 text-[#FF5722]" />
+              )}
+            </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-slate-100 leading-snug">{item.message}</p>
-              {item.detail && (
-                <p className="text-xs text-slate-400 mt-0.5 leading-snug">{item.detail}</p>
+              <p className="text-sm font-semibold tracking-tight text-white">
+                {t.title}
+              </p>
+              {t.description && (
+                <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                  {t.description}
+                </p>
               )}
             </div>
             <button
-              onClick={() => dismiss(item.id)}
-              className="text-slate-500 hover:text-slate-200 transition-colors shrink-0"
-              aria-label="Dismiss notification"
+              onClick={() => dismiss(t.id)}
+              className="text-slate-500 hover:text-slate-300 p-0.5 rounded transition-colors"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         ))}
       </div>
     </ToastContext.Provider>
   );
+}
+
+export function useToast() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) {
+    throw new Error("useToast must be used within ToastProvider");
+  }
+  return ctx;
 }

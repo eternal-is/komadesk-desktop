@@ -1,20 +1,20 @@
-# KomaDesk
+# KomaDesk 2.0
 
-KomaDesk is a desktop-focused manga reading app for **MangaHub**, **MangaGeko**, and **MangaKatana (MangaKakatana)**, with two runnable editions in this repository:
+KomaDesk is a Windows-focused manga reading app for **MangaHub**, **MangaGeko**, and **MangaKatana**, with two runnable editions in this repository:
 
-1. **Native Rust desktop app** — `desktop/` (recommended for your laptop)
-2. **Next.js + PostgreSQL web app** — `src/` (runs in the browser / cloud preview)
+1. **Native Rust desktop app (Windows)** — `desktop/` (recommended for your PC)
+2. **KomaDesk 2.0 Web App** — `src/` (Vite + React 19 + Tailwind CSS, zero backend required, runs in any browser or at <https://eternal-is.github.io/komadesk-desktop/>)
 
-## Native Rust desktop app
+## Native Rust Desktop App (Windows)
 
-A standalone native application built with **egui/eframe**, **Tokio**, **reqwest**, and **bundled SQLite**. No browser, Node.js, Docker, or PostgreSQL is required.
+A standalone native Windows application built with **egui/eframe**, **Tokio**, **reqwest**, and **bundled SQLite**. No browser, Node.js, Docker, or PostgreSQL is required.
 
-```bash
+```powershell
 # install Rust first: https://rustup.rs
 cargo run --release --manifest-path Cargo.toml -p komadesk-desktop
 ```
 
-Windows PowerShell:
+Build a standalone `.exe`:
 
 ```powershell
 .\desktop\build-release.ps1
@@ -23,22 +23,25 @@ Windows PowerShell:
 
 See [`desktop/README.md`](desktop/README.md) for full setup, data locations, shortcuts, and feature details.
 
-A GitHub Actions workflow (`.github/workflows/desktop-release.yml`) builds Windows, macOS, and Linux executables on demand.
-
 ### Headless native check
 
-```bash
+```powershell
 cargo run --release --manifest-path Cargo.toml -p komadesk-desktop -- --smoke-test
 ```
 
 This validates live MangaKatana/MangaGeko scraping, chapter image extraction, native image decoding, and SQLite persistence.
 
-## Web app
+## KomaDesk 2.0 Web App
 
-```bash
+```powershell
 npm install
-npx drizzle-kit push
 npm run dev
 ```
 
-The web app runs on <http://localhost:3000> and uses `DATABASE_URL` from `.env`.
+Or build the static bundle:
+
+```powershell
+npm run build
+```
+
+All library entries, reading history, reader settings, and backups persist locally in the browser (`localStorage`).

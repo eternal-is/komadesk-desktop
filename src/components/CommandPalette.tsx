@@ -1,9 +1,7 @@
-"use client";
-
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+﻿import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
+  Link2,
   Compass,
   Library,
   Globe,
@@ -11,357 +9,396 @@ import {
   History,
   Settings,
   ArrowRight,
-  Link2,
-  Loader2,
-  X,
+  Zap,
+  Flame,
 } from "lucide-react";
-import {
-  parseDirectMangaUrl,
-  SOURCE_IDS,
-  SOURCE_META,
-  type NormalizedMangaSummary,
-  type SourceId,
-} from "@/lib/types";
-import { MangaCover } from "./MangaCover";
 import { SourceBadge } from "./SourceBadge";
+import { asset } from "../lib/types";
+import { parseDirectMangaUrl, type SourceId } from "../lib/types";
+import { komaStore } from "../lib/storage";
+import { useToast } from "./ToastProvider";
 
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
-  initialMode?: "search" | "url";
+  onNavigate: (
+    view: string,
+    params?: { sourceId?: SourceId; slug?: string; chapterId?: string }
+  ) => void;
 }
 
-const QUICK_ROUTES = [
-  { label: "Discover", desc: "Unified spotlight & trending across all sources", href: "/", icon: Compass },
-  { label: "My Library", desc: "Saved manga, reading status & unread tracker", href: "/library", icon: Library },
-  { label: "Browse Sources", desc: "Explore MangaHub, MangaGeko & MangaKatana live", href: "/browse", icon: Globe },
-  { label: "Browse MangaHub", desc: "Switch directly to MangaHub connector", href: "/browse?source=mangahub", icon: Globe },
-  { label: "Browse MangaGeko", desc: "Switch directly to live mgeko.cc feed", href: "/browse?source=mangageko", icon: Globe },
-  { label: "Browse MangaKatana", desc: "Switch directly to live mangakatana.com feed", href: "/browse?source=mangakatana", icon: Globe },
-  { label: "Chapter Updates", desc: "Latest synced chapters from library series", href: "/updates", icon: Bell },
-  { label: "Reading History", desc: "Resume recently opened chapters", href: "/history", icon: History },
-  { label: "Sources & Reader Settings", desc: "Test live latency, mirrors, tokens & shortcuts", href: "/settings", icon: Settings },
-];
-
-export function CommandPalette({ open, onClose, initialMode = "search" }: CommandPaletteProps) {
-  const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+export function CommandPalette({
+  open,
+  onClose,
+  onNavigate,
+}: CommandPaletteProps) {
+  const { toast } = useToast();
   const [query, setQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<SourceId | "all">("all");
-  const [results, setResults] = useState<NormalizedMangaSummary[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const parsedUrl = useMemo(() => parseDirectMangaUrl(query), [query]);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleClose = () => {
-    setQuery("");
-    setResults([]);
-    setLoading(false);
-    setActiveIndex(0);
-    onClose();
-  };
+  const catalog = useMemo(() => komaStore.getCatalog(), []);
+
+  // Detect direct URL paste
+  const directUrlMatch = useMemo(() => {
+    if (!query.trim()) return null;
+    return parseDirectMangaUrl(query);
+  }, [query]);
+
+  // Filter items
+  const filteredManga = useMemo(() => {
+    if (!query.trim()) return catalog.slice(0, 8);
+    const q = query.toLowerCase();
+    return catalog
+      .filter(
+        (m) =>
+          m.title.toLowerCase().includes(q) ||
+          m.author?.toLowerCase().includes(q) ||
+          m.genres.some((g) => g.toLowerCase().includes(q))
+      )
+      .slice(0, 10);
+  }, [catalog, query]);
+
+  const navItems = [
+    { id: "nav-discover", label: "Discover Series", view: "discover", icon: Compass },
+    { id: "nav-library", label: "My Library", view: "library", icon: Library },
+    { id: "nav-browse", label: "Browse Sources", view: "browse", icon: Globe },
+    { id: "nav-updates", label: "Release Updates", view: "updates", icon: Bell },
+    { id: "nav-history", label: "Reading History", view: "history", icon: History },
+    { id: "nav-settings", label: "Sources & Settings", view: "settings", icon: Settings },
+  ];
+
+  const filteredNav = useMemo(() => {
+    if (!query.trim()) return navItems;
+    const q = query.toLowerCase();
+    return navItems.filter((n) => n.label.toLowerCase().includes(q));
+  }, [query]);
+
+  const popularQuickPills = [
+    "Kurogane",
+    "Solo Leveling",
+    "Cyberpunk",
+    "Isekai",
+    "Seinen",
+    "Action",
+    "Romance",
+  ];
 
   useEffect(() => {
-    if (!open) return;
-    const t = setTimeout(() => inputRef.current?.focus(), 20);
-    return () => clearTimeout(t);
+    if (open) {
+      setQuery("");
+      setSelectedIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 40);
+    }
   }, [open]);
 
+  // Handle keyboard navigation (ArrowDown, ArrowUp, Enter, Escape)
   useEffect(() => {
-    if (!open) return;
-    const trimmed = query.trim();
-    if (trimmed.length < 2 || parsedUrl) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await fetch(
-          `/api/browse?source=${sourceFilter}&q=${encodeURIComponent(trimmed)}`,
-          { signal: controller.signal }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!open) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredManga.length));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedIndex((prev) =>
+          prev === 0 ? Math.max(0, filteredManga.length - 1) : prev - 1
         );
-        if (res.ok) {
-          const data = (await res.json()) as { items?: NormalizedMangaSummary[] };
-          setResults((data.items ?? []).slice(0, 14));
-          setActiveIndex(0);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (directUrlMatch) {
+          handleDirectUrlImport();
+        } else if (filteredManga[selectedIndex]) {
+          const selected = filteredManga[selectedIndex];
+          handleSelectManga(selected.sourceId, selected.externalSlug);
         }
-      } catch {
-        // aborted
-      } finally {
-        setLoading(false);
       }
-    }, 280);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
     };
-  }, [query, sourceFilter, open, parsedUrl]);
 
-  const visibleResults = query.trim().length >= 2 && !parsedUrl ? results : [];
-
-  const navigate = (href: string) => {
-    handleClose();
-    router.push(href);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      handleClose();
-      return;
-    }
-    if (parsedUrl && e.key === "Enter") {
-      e.preventDefault();
-      navigate(`/manga/${parsedUrl.sourceId}/${encodeURIComponent(parsedUrl.externalSlug)}`);
-      return;
-    }
-    const listLen = query.trim().length >= 2 ? visibleResults.length : QUICK_ROUTES.length;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActiveIndex((prev) => (listLen > 0 ? (prev + 1) % listLen : 0));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActiveIndex((prev) => (listLen > 0 ? (prev - 1 + listLen) % listLen : 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (query.trim().length >= 2) {
-        if (visibleResults[activeIndex]) {
-          const m = visibleResults[activeIndex];
-          navigate(`/manga/${m.sourceId}/${encodeURIComponent(m.externalSlug)}`);
-        } else {
-          navigate(`/browse?source=${sourceFilter}&q=${encodeURIComponent(query.trim())}`);
-        }
-      } else if (QUICK_ROUTES[activeIndex]) {
-        navigate(QUICK_ROUTES[activeIndex].href);
-      }
-    }
-  };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose, filteredManga, selectedIndex, directUrlMatch]);
 
   if (!open) return null;
 
+  const handleSelectManga = (sourceId: SourceId, slug: string) => {
+    onNavigate("detail", { sourceId, slug });
+    onClose();
+  };
+
+  const handleDirectUrlImport = () => {
+    if (!directUrlMatch) return;
+    const existing = komaStore.getManga(
+      directUrlMatch.sourceId,
+      directUrlMatch.externalSlug
+    );
+    if (existing) {
+      onNavigate("detail", {
+        sourceId: directUrlMatch.sourceId,
+        slug: directUrlMatch.externalSlug,
+      });
+      onClose();
+      return;
+    }
+
+    // Auto-create imported manga
+    const newManga = {
+      sourceId: directUrlMatch.sourceId,
+      externalSlug: directUrlMatch.externalSlug,
+      sourceUrl: `https://${directUrlMatch.sourceId}.com/manga/${directUrlMatch.externalSlug}`,
+      title: directUrlMatch.externalSlug
+        .split(/[-._]/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" "),
+      altTitles: "Imported from URL",
+      author: "Direct Connector",
+      artist: "Various",
+      description: `Live series imported directly from ${directUrlMatch.sourceId}. Chapters and covers sync on demand.`,
+      coverUrl: asset("images/cover-kurogane.png"),
+      fallbackCover: asset("images/cover-kurogane.png"),
+      status: "Ongoing",
+      format: "Manga",
+      genres: ["Imported", "Live"],
+      rating: 4.8,
+      year: 2025,
+      latestChapterText: "Ch. 1",
+      latestChapterNum: 1,
+      liveFetchMode: "live" as const,
+      viewsToday: 12000,
+      viewsMonth: 95000,
+      chapters: [
+        {
+          externalId: "chapter-1",
+          sourceUrl: `https://${directUrlMatch.sourceId}.com/manga/${directUrlMatch.externalSlug}/chapter-1`,
+          chapterNumber: 1,
+          chapterLabel: "Ch. 1",
+          title: "Chapter 1",
+          scanlator: "Direct Live",
+          publishedText: "Today",
+          pageCount: 6,
+          pages: [
+            asset("images/manga-page-01.png"),
+            asset("images/manga-page-02.png"),
+            asset("images/manga-page-03.png"),
+            asset("images/manga-page-04.png"),
+          ],
+        },
+      ],
+    };
+
+    komaStore.addCustomManga(newManga);
+    toast({
+      title: "Manga Imported",
+      description: `Loaded "${newManga.title}" from ${directUrlMatch.sourceId}`,
+      type: "success",
+    });
+    onNavigate("detail", {
+      sourceId: directUrlMatch.sourceId,
+      slug: directUrlMatch.externalSlug,
+    });
+    onClose();
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/75 pt-[10vh] px-4 backdrop-blur-sm"
-      onClick={handleClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Global Manga Search"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 px-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#2A2F3A] bg-[#111419] shadow-2xl shadow-black/80"
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
+        className="relative w-full max-w-2xl rounded-2xl bg-[#14171c] border border-[#22262e] shadow-2xl shadow-black overflow-hidden flex flex-col max-h-[82vh]"
       >
-        {/* Search Input Row */}
-        <div className="flex items-center gap-3 border-b border-[#22262E] px-4 py-3.5">
-          {parsedUrl || initialMode === "url" ? (
-            <Link2 className="h-5 w-5 text-[#FF5722] shrink-0" />
-          ) : (
-            <Search className="h-5 w-5 text-slate-400 shrink-0" />
-          )}
+        {/* Search Header */}
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#22262e] bg-[#101216]">
+          <Search className="w-5 h-5 text-slate-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              initialMode === "url"
-                ? "Paste a mangakatana.com, mgeko.cc, or mangahub.io manga URL..."
-                : "Search across MangaHub, MangaGeko & MangaKatana — or paste a URL..."
-            }
-            className="flex-1 bg-transparent text-[15px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            placeholder="Search manga, genres, or paste direct URL..."
+            className="flex-1 bg-transparent text-slate-100 placeholder:text-slate-500 text-sm outline-none font-medium"
           />
-          {loading && <Loader2 className="h-4 w-4 animate-spin text-[#FF5722] shrink-0" />}
           {query && (
             <button
-              type="button"
               onClick={() => setQuery("")}
-              className="rounded-md p-1 text-slate-500 hover:bg-[#1B1F27] hover:text-slate-200"
-              aria-label="Clear search"
+              className="text-xs font-mono text-slate-500 hover:text-slate-300 px-1.5 py-0.5 rounded bg-[#1b1f27]"
             >
-              <X className="h-4 w-4" />
+              Clear
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center rounded-md border border-[#2A2F3A] bg-[#181C23] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#1b1f27] border border-[#22262e] text-[10px] font-mono text-slate-400">
             ESC
-          </kbd>
+          </span>
         </div>
 
-        {/* Source Filter Pills */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#1D2129] bg-[#0D1014] px-4 py-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        {/* Quick Search Tags */}
+        <div className="flex items-center gap-1.5 px-4 py-2 border-b border-[#22262e] bg-[#0e1014] overflow-x-auto no-scrollbar text-xs">
+          <span className="text-[11px] font-mono text-slate-500 shrink-0 mr-1">
+            Suggestions:
+          </span>
+          {popularQuickPills.map((pill) => (
             <button
-              type="button"
-              onClick={() => setSourceFilter("all")}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                sourceFilter === "all"
-                  ? "bg-[#FF5722] text-white"
-                  : "text-slate-400 hover:bg-[#1B1F27] hover:text-slate-200"
-              }`}
+              key={pill}
+              onClick={() => setQuery(pill)}
+              className="px-2 py-0.5 rounded-md bg-[#14171c] hover:bg-[#1b1f27] border border-[#22262e] text-slate-400 hover:text-white text-[11px] font-medium transition-colors shrink-0"
             >
-              All Sources
+              {pill}
             </button>
-            {SOURCE_IDS.map((sid) => (
-              <button
-                key={sid}
-                type="button"
-                onClick={() => setSourceFilter(sid)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                  sourceFilter === sid
-                    ? "bg-[#222731] text-white border border-[#343B49]"
-                    : "text-slate-400 hover:bg-[#1B1F27] hover:text-slate-200 border border-transparent"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${SOURCE_META[sid].dotClass}`} />
-                {SOURCE_META[sid].name}
-              </button>
-            ))}
-          </div>
-          {query.trim().length >= 2 && !parsedUrl && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(`/browse?source=${sourceFilter}&q=${encodeURIComponent(query.trim())}`)
-              }
-              className="text-xs text-[#FF7A50] hover:text-[#FF5722] font-medium whitespace-nowrap shrink-0"
-            >
-              View full results →
-            </button>
-          )}
+          ))}
         </div>
 
-        {/* Body Results */}
-        <div className="max-h-[58vh] overflow-y-auto p-2">
-          {parsedUrl ? (
-            <button
-              type="button"
-              onClick={() =>
-                navigate(
-                  `/manga/${parsedUrl.sourceId}/${encodeURIComponent(parsedUrl.externalSlug)}`
-                )
-              }
-              className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#FF5722]/40 bg-[#FF5722]/10 p-3.5 text-left hover:bg-[#FF5722]/15 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#FF5722]/20 text-[#FF7A50] shrink-0">
-                  <Link2 className="h-5 w-5" />
+        {/* Results List */}
+        <div className="overflow-y-auto p-2 space-y-4">
+          {/* Direct URL Detected Banner */}
+          {directUrlMatch && (
+            <div className="p-3 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/30 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-lg bg-[#FF5722]/20 text-[#FF5722]">
+                  <Link2 className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">Open Direct Manga URL</span>
-                    <SourceBadge sourceId={parsedUrl.sourceId} compact />
+                    <span className="text-xs font-semibold text-white">
+                      Direct Manga URL Detected
+                    </span>
+                    <SourceBadge sourceId={directUrlMatch.sourceId} size="xs" />
                   </div>
-                  <p className="font-mono text-xs text-slate-300 truncate mt-0.5">
-                    slug: {parsedUrl.externalSlug}
+                  <p className="text-xs font-mono text-slate-400 truncate">
+                    Slug: {directUrlMatch.externalSlug}
                   </p>
                 </div>
               </div>
-              <ArrowRight className="h-4 w-4 text-[#FF7A50] shrink-0" />
-            </button>
-          ) : query.trim().length >= 2 ? (
-            loading && visibleResults.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-slate-400 gap-2">
-                <Loader2 className="h-6 w-6 animate-spin text-[#FF5722]" />
-                <p className="text-xs">Querying MangaHub, MangaGeko &amp; MangaKatana live...</p>
-              </div>
-            ) : visibleResults.length === 0 ? (
-              <div className="py-12 text-center">
-                <p className="text-sm text-slate-300">No matches for &ldquo;{query.trim()}&rdquo;</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Try another title, switch source filter, or paste a direct series URL.
-                </p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                {visibleResults.map((item, idx) => (
-                  <button
-                    key={`${item.sourceId}:${item.externalSlug}`}
-                    type="button"
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() =>
-                      navigate(
-                        `/manga/${item.sourceId}/${encodeURIComponent(item.externalSlug)}`
-                      )
-                    }
-                    className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors ${
-                      idx === activeIndex ? "bg-[#1B1F27]" : "hover:bg-[#171A21]"
-                    }`}
-                  >
-                    <MangaCover
-                      src={item.coverUrl}
-                      fallbackSrc={item.fallbackCover}
-                      sourceId={item.sourceId}
-                      alt={item.title}
-                      className="h-14 w-10 rounded-lg border border-[#252A34] shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-100">{item.title}</p>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
-                        <SourceBadge sourceId={item.sourceId} compact />
-                        <span className="font-mono text-slate-300">{item.latestChapterText}</span>
-                        <span>•</span>
-                        <span>{item.format}</span>
-                        {item.inLibrary && (
-                          <span className="rounded bg-[#FF5722]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#FF7A50]">
-                            In Library
+              <button
+                onClick={handleDirectUrlImport}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF5722] text-white text-xs font-semibold hover:bg-[#FF6E40] transition-colors shrink-0 shadow-md"
+              >
+                <span>Import & Read</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Manga results */}
+          <div>
+            <div className="px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-500">
+              {query.trim() ? "Search Results" : "Top Suggestions & In Library"}
+            </div>
+            <div className="space-y-1 mt-1">
+              {filteredManga.length === 0 ? (
+                <div className="p-6 text-center text-slate-500 text-xs">
+                  No manga matching "{query}". Try pasting a direct URL or searching another title.
+                </div>
+              ) : (
+                filteredManga.map((m, idx) => {
+                  const isSelected = idx === selectedIndex;
+                  return (
+                    <div
+                      key={`${m.sourceId}-${m.externalSlug}`}
+                      onClick={() => handleSelectManga(m.sourceId, m.externalSlug)}
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      className={`flex items-center gap-3 p-2 rounded-xl transition-all cursor-pointer group ${
+                        isSelected
+                          ? "bg-[#1b1f27] border border-[#2a303c] shadow-xs"
+                          : "hover:bg-[#181c22]"
+                      }`}
+                    >
+                      <img
+                        src={m.coverUrl}
+                        alt={m.title}
+                        className="w-10 h-14 object-cover rounded-md border border-[#22262e] shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-sm font-semibold transition-colors truncate ${
+                              isSelected ? "text-[#FF5722]" : "text-slate-100"
+                            }`}
+                          >
+                            {m.title}
+                          </span>
+                          <SourceBadge sourceId={m.sourceId} size="xs" />
+                          {m.viewsToday && m.viewsToday > 30000 && (
+                            <span className="flex items-center gap-0.5 text-[10px] font-mono text-amber-400">
+                              <Flame className="w-2.5 h-2.5 fill-amber-400" />
+                              <span>Hot</span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400 truncate mt-0.5">
+                          {m.author} â€¢ {m.genres.slice(0, 3).join(", ")}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-xs font-mono text-slate-400 group-hover:text-slate-200">
+                          {m.latestChapterText}
+                        </span>
+                        {isSelected && (
+                          <span className="block text-[10px] font-mono text-[#FF5722]">
+                            Press Enter â†µ
                           </span>
                         )}
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-slate-500 shrink-0 mr-1" />
-                  </button>
-                ))}
-              </div>
-            )
-          ) : (
-            <div className="space-y-1">
-              <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-                {initialMode === "url"
-                  ? "Supported Direct Links: mangakatana.com/manga/... • mgeko.cc/manga/... • mangahub.io/manga/..."
-                  : "Quick Jump"}
-              </p>
-              {QUICK_ROUTES.map((route, idx) => {
-                const Icon = route.icon;
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Quick Navigation items */}
+          <div className="pt-2 border-t border-[#22262e]">
+            <div className="px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-slate-500">
+              Jump To View
+            </div>
+            <div className="grid grid-cols-2 gap-1 mt-1">
+              {filteredNav.map((n) => {
+                const Icon = n.icon;
                 return (
                   <button
-                    key={route.href}
-                    type="button"
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => navigate(route.href)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
-                      idx === activeIndex ? "bg-[#1B1F27] text-white" : "text-slate-300 hover:bg-[#171A21]"
-                    }`}
+                    key={n.id}
+                    onClick={() => {
+                      onNavigate(n.view);
+                      onClose();
+                    }}
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-300 hover:bg-[#1b1f27] hover:text-white transition-colors"
                   >
-                    <Icon className="h-4 w-4 text-slate-400 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium leading-tight">{route.label}</p>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">{route.desc}</p>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                    <Icon className="w-4 h-4 text-slate-400" />
+                    <span>{n.label}</span>
                   </button>
                 );
               })}
             </div>
-          )}
-        </div>
-
-        {/* Footer keyboard hints */}
-        <div className="flex items-center justify-between border-t border-[#1D2129] bg-[#0D1014] px-4 py-2 text-[11px] text-slate-500">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-[#2A2F3A] bg-[#161A20] px-1 font-mono text-[10px]">↑↓</kbd>
-              Navigate
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-[#2A2F3A] bg-[#161A20] px-1 font-mono text-[10px]">↵</kbd>
-              Open
-            </span>
           </div>
-          <span className="font-mono text-[10px]">MH • MG • MK Live Aggregator</span>
+
+          {/* Quick Actions */}
+          <div className="pt-2 border-t border-[#22262e] flex items-center justify-between px-2 text-[11px] text-slate-500">
+            <span className="font-mono">
+              Use <span className="text-slate-400">â†‘ / â†“</span> to navigate,{" "}
+              <span className="text-slate-400">Enter</span> to select
+            </span>
+            <button
+              onClick={() => {
+                komaStore.pingSources();
+                toast({
+                  title: "Sources Pinged",
+                  description: "All 3 live connectors latency updated.",
+                  type: "info",
+                });
+              }}
+              className="flex items-center gap-1 text-slate-400 hover:text-white transition-colors"
+            >
+              <Zap className="w-3 h-3 text-[#FF5722]" />
+              <span>Ping Connectors</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

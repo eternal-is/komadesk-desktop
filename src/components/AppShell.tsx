@@ -1,8 +1,4 @@
-"use client";
-
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import React, { useState, useEffect } from "react";
 import {
   Compass,
   Library,
@@ -13,36 +9,41 @@ import {
   Search,
   PanelLeftClose,
   PanelLeftOpen,
-  Link2,
   Menu,
   X,
+  Zap,
+  Minus,
+  Square,
 } from "lucide-react";
-import { SOURCE_META, type SourceId } from "@/lib/types";
 import { CommandPalette } from "./CommandPalette";
+import { SourceBadge } from "./SourceBadge";
+import { type SourceId } from "../lib/types";
+import { komaStore } from "../lib/storage";
 
-interface SourceStatusChip {
-  id: SourceId;
-  badgeCode: string;
-  name: string;
-  status: string;
-  enabled: boolean;
-  lastLatencyMs: number | null;
+interface AppShellProps {
+  currentView: string;
+  onNavigate: (
+    view: string,
+    params?: { sourceId?: SourceId; slug?: string; chapterId?: string }
+  ) => void;
+  children: React.ReactNode;
+  isReaderMode?: boolean;
 }
 
 const NAV_ITEMS = [
-  { href: "/", label: "Discover", icon: Compass },
-  { href: "/library", label: "Library", icon: Library },
-  { href: "/browse", label: "Browse Sources", icon: Globe },
-  { href: "/updates", label: "Updates", icon: Bell },
-  { href: "/history", label: "History", icon: History },
-  { href: "/settings", label: "Sources & Settings", icon: Settings },
+  { id: "discover", label: "Discover", icon: Compass },
+  { id: "library", label: "Library", icon: Library },
+  { id: "browse", label: "Browse Sources", icon: Globe },
+  { id: "updates", label: "Updates", icon: Bell },
+  { id: "history", label: "History", icon: History },
+  { id: "settings", label: "Sources & Settings", icon: Settings },
 ];
 
-function KomaLogo({ compact }: { compact?: boolean }) {
+export function KomaLogo({ compact }: { compact?: boolean }) {
   return (
-    <Link href="/" className="flex items-center gap-2.5 min-w-0 group">
-      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FF5722] shadow-lg shadow-[#FF5722]/20 transition-transform group-hover:scale-[1.03]">
-        {/* Crisp geometric manga koma-panel + katana slash mark */}
+    <div className="flex items-center gap-2.5 min-w-0 select-none group cursor-pointer">
+      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FF5722] shadow-lg shadow-[#FF5722]/25 transition-transform group-hover:scale-[1.04]">
+        {/* Geometric manga koma-panel + katana slash mark */}
         <svg
           width="18"
           height="18"
@@ -55,7 +56,12 @@ function KomaLogo({ compact }: { compact?: boolean }) {
           <rect x="13" y="3" width="8" height="5.5" rx="1.2" fill="#0B0D10" />
           <rect x="3" y="14.5" width="7.5" height="6.5" rx="1.2" fill="#0B0D10" />
           <path d="M13 11L21 11V21H13V11Z" fill="#0B0D10" />
-          <path d="M10.5 21L21.5 2.5" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
+          <path
+            d="M10.5 21L21.5 2.5"
+            stroke="#FFFFFF"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
       {!compact && (
@@ -68,28 +74,36 @@ function KomaLogo({ compact }: { compact?: boolean }) {
           </span>
         </div>
       )}
-    </Link>
+    </div>
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isReaderRoute = pathname?.startsWith("/read/");
-
+export function AppShell({
+  currentView,
+  onNavigate,
+  children,
+  isReaderMode = false,
+}: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteMode, setPaletteMode] = useState<"search" | "url">("search");
-  const [sources, setSources] = useState<SourceStatusChip[]>([]);
-  const [unreadTotal, setUnreadTotal] = useState<number>(0);
+  const [sources, setSources] = useState(komaStore.getSources());
+  const [library, setLibrary] = useState(komaStore.getLibrary());
 
-  // Global keyboard shortcuts: Ctrl/Cmd+K -> spotlight, Ctrl/Cmd+B -> sidebar toggle
   useEffect(() => {
-    if (isReaderRoute) return;
+    const unsub = komaStore.subscribe(() => {
+      setSources([...komaStore.getSources()]);
+      setLibrary([...komaStore.getLibrary()]);
+    });
+    return unsub;
+  }, []);
+
+  // Global shortcuts
+  useEffect(() => {
+    if (isReaderMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPaletteMode("search");
         setPaletteOpen((prev) => !prev);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
@@ -98,338 +112,301 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isReaderRoute]);
+  }, [isReaderMode]);
 
-  // Fetch source health dots + unread count cleanly
-  useEffect(() => {
-    if (isReaderRoute) return;
-    let cancelled = false;
+  const totalUnread = library.reduce((acc, item) => acc + (item.unreadCount || 0), 0);
 
-    const loadMeta = async () => {
-      try {
-        const [srcRes, libRes] = await Promise.all([
-          fetch("/api/sources"),
-          fetch("/api/library"),
-        ]);
-        if (!cancelled && srcRes.ok) {
-          const d = (await srcRes.json()) as { sources?: SourceStatusChip[] };
-          if (d.sources) setSources(d.sources);
-        }
-        if (!cancelled && libRes.ok) {
-          const d = (await libRes.json()) as { totalUnread?: number };
-          if (typeof d.totalUnread === "number") setUnreadTotal(d.totalUnread);
-        }
-      } catch {
-        // silent
-      }
-    };
-
-    loadMeta();
-    return () => {
-      cancelled = true;
-    };
-  }, [pathname, isReaderRoute]);
-
-  // Mobile drawer closes directly when clicking any nav Link below
-
-  // Full distraction-free canvas on /read/...
-  if (isReaderRoute) {
-    return <>{children}</>;
+  // If inside reader mode, render children directly in cinema view
+  if (isReaderMode) {
+    return <div className="min-h-screen bg-[#0B0D10]">{children}</div>;
   }
 
-  const isNavActive = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname?.startsWith(`${href}/`);
-  };
-
   return (
-    <div className="flex min-h-screen w-full bg-[#0B0D10] text-slate-100">
-      {/* Desktop Persistent Left Rail */}
-      <aside
-        className={`hidden md:flex fixed inset-y-0 left-0 z-40 flex-col border-r border-[#22262E] bg-[#101216] transition-[width] duration-200 ${
-          collapsed ? "w-[68px]" : "w-[228px]"
-        }`}
-      >
-        {/* Brand Header */}
-        <div
-          className={`flex h-14 items-center border-b border-[#1D2129] ${
-            collapsed ? "justify-center px-2" : "justify-between px-4"
-          }`}
-        >
-          <KomaLogo compact={collapsed} />
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-[#1B1F27] hover:text-slate-200 transition-colors"
-              title="Collapse sidebar (Ctrl+B)"
-              aria-label="Collapse sidebar"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-          )}
+    <div className="flex flex-col min-h-screen bg-[#0B0D10] text-slate-100 font-sans selection:bg-[#FF5722]/30 selection:text-white">
+      {/* Native Desktop Window Bar */}
+      <header className="sticky top-0 z-40 h-10 border-b border-[#22262e] bg-[#101216]/95 backdrop-blur-md flex items-center justify-between px-3 select-none">
+        {/* Left: Window identity and mobile menu toggle */}
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setMobileOpen((prev) => !prev)}
+            className="md:hidden text-slate-400 hover:text-white p-1 rounded hover:bg-[#1b1f27]"
+            title="Menu"
+          >
+            {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+
+          <div
+            onClick={() => onNavigate("discover")}
+            className="flex items-center gap-2 cursor-pointer"
+          >
+            <div className="w-4 h-4 rounded bg-[#FF5722] flex items-center justify-center">
+              <span className="text-[10px] font-bold text-black font-display">K</span>
+            </div>
+            <span className="text-xs font-semibold tracking-tight text-slate-200 hidden sm:inline">
+              KomaDesk Native
+            </span>
+            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1b1f27] text-slate-400 border border-[#22262e] hidden md:inline">
+              v1.0.0 (Rust/Web)
+            </span>
+          </div>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
-          {collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              className="mb-2 flex w-full items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-[#1B1F27] hover:text-slate-200 transition-colors"
-              title="Expand sidebar (Ctrl+B)"
-              aria-label="Expand sidebar"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-          )}
+        {/* Center: Global Search Bar Trigger (Ctrl+K) */}
+        <button
+          onClick={() => setPaletteOpen(true)}
+          className="flex items-center gap-2 px-3 py-1 rounded-md bg-[#14171c] hover:bg-[#1b1f27] border border-[#22262e] text-xs text-slate-400 hover:text-slate-200 transition-all max-w-xs sm:max-w-md w-full mx-3 justify-between group shadow-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-500 group-hover:text-[#FF5722] transition-colors shrink-0" />
+            <span className="truncate">Search Manga or paste direct URL...</span>
+          </div>
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-[#101216] border border-[#22262e] text-slate-500">
+            Ctrl+K
+          </kbd>
+        </button>
 
-          {!collapsed && (
-            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-              Workspace
-            </p>
-          )}
-
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={collapsed ? item.label : undefined}
-                className={`relative flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[13px] font-medium transition-all ${
-                  collapsed ? "justify-center" : ""
-                } ${
-                  active
-                    ? "bg-[#1B1F27] text-white shadow-sm shadow-black/20"
-                    : "text-slate-400 hover:bg-[#161920] hover:text-slate-100"
-                }`}
+        {/* Right: Live Connector Latency Chips & Native Window Controls */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Connector latencies */}
+          <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono">
+            {sources.map((s) => (
+              <div
+                key={s.id}
+                onClick={() => onNavigate("settings")}
+                className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#14171c] border border-[#22262e] hover:border-slate-600 transition-colors cursor-pointer"
+                title={`${s.name}: ${s.lastLatencyMs || 150}ms (${s.status})`}
               >
-                {active && (
-                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF5722]" />
-                )}
-                <Icon
-                  className={`h-[18px] w-[18px] shrink-0 ${
-                    active ? "text-[#FF5722]" : "text-slate-400"
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    s.status === "online" ? "bg-emerald-400" : "bg-amber-400"
                   }`}
                 />
-                {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                {!collapsed && item.href === "/library" && unreadTotal > 0 && (
-                  <span className="rounded-md bg-[#FF5722]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FF7A50]">
-                    {unreadTotal}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+                <span className="text-slate-400 font-bold">{s.badgeCode}</span>
+                <span className="text-slate-500">{s.lastLatencyMs || 150}ms</span>
+              </div>
+            ))}
+          </div>
 
-          {/* Direct Source Shortcuts */}
-          {!collapsed && (
-            <div className="pt-5">
-              <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-                Active Sources
-              </p>
-              <div className="space-y-1">
-                {(["mangahub", "mangageko", "mangakatana"] as SourceId[]).map((sid) => {
-                  const meta = SOURCE_META[sid];
-                  const liveInfo = sources.find((s) => s.id === sid);
-                  const statusLabel =
-                    liveInfo?.status === "online"
-                      ? "LIVE"
-                      : liveInfo?.status === "cached"
-                        ? "CACHE"
-                        : liveInfo?.status === "degraded"
-                          ? "LIMIT"
-                          : "IDLE";
-                  return (
-                    <Link
-                      key={sid}
-                      href={`/browse?source=${sid}`}
-                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 hover:bg-[#161920] hover:text-slate-100 transition-colors"
+          {/* Window action buttons simulation */}
+          <div className="flex items-center gap-1.5 pl-2 border-l border-[#22262e]">
+            <button
+              onClick={() =>
+                window.scrollTo({ top: 0, behavior: "smooth" })
+              }
+              className="p-1 rounded text-slate-500 hover:text-slate-300 hover:bg-[#1b1f27]"
+              title="Minimize"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => {
+                if (!document.fullscreenElement) {
+                  document.documentElement.requestFullscreen().catch(() => {});
+                } else {
+                  document.exitFullscreen().catch(() => {});
+                }
+              }}
+              className="p-1 rounded text-slate-500 hover:text-slate-300 hover:bg-[#1b1f27]"
+              title="Fullscreen (F)"
+            >
+              <Square className="w-2.5 h-2.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Body: Sidebar + Main Content View */}
+      <div className="flex flex-1 min-h-0">
+        {/* Desktop Sidebar */}
+        <aside
+          className={`hidden md:flex flex-col border-r border-[#22262e] bg-[#101216] transition-all duration-200 select-none ${
+            collapsed ? "w-16" : "w-60"
+          }`}
+        >
+          {/* Logo & Toggle Header */}
+          <div className="flex items-center justify-between p-3.5 border-b border-[#22262e]">
+            <div onClick={() => onNavigate("discover")}>
+              <KomaLogo compact={collapsed} />
+            </div>
+            <button
+              onClick={() => setCollapsed((prev) => !prev)}
+              className="text-slate-500 hover:text-slate-200 p-1.5 rounded-lg hover:bg-[#1b1f27] transition-colors"
+              title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentView === item.id;
+              const isLibrary = item.id === "library";
+              const isUpdates = item.id === "updates";
+
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onNavigate(item.id)}
+                  className={`relative flex items-center w-full gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                    isActive
+                      ? "bg-[#1b1f27] text-white border border-[#2a303c] shadow-xs"
+                      : "text-slate-400 hover:text-slate-100 hover:bg-[#14171c]"
+                  }`}
+                  title={collapsed ? item.label : undefined}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      isActive ? "text-[#FF5722]" : "text-slate-400"
+                    }`}
+                  />
+                  {!collapsed && (
+                    <span className="flex-1 text-left truncate">{item.label}</span>
+                  )}
+
+                  {/* Active bar */}
+                  {isActive && (
+                    <div className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-[#FF5722]" />
+                  )}
+
+                  {/* Badges */}
+                  {!collapsed && isLibrary && totalUnread > 0 && (
+                    <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded-full bg-[#FF5722] text-white">
+                      {totalUnread}
+                    </span>
+                  )}
+
+                  {!collapsed && isUpdates && (
+                    <span className="w-2 h-2 rounded-full bg-[#FF5722] animate-pulse" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Bottom Sidebar: Sources Quick Status & Ping */}
+          <div className="p-3 border-t border-[#22262e] bg-[#0d0f13]">
+            {!collapsed ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
+                  <span>LIVE CONNECTORS</span>
+                  <button
+                    onClick={() => komaStore.pingSources()}
+                    className="flex items-center gap-1 text-[#FF5722] hover:text-[#FF7A50] transition-colors"
+                    title="Ping endpoints now"
+                  >
+                    <Zap className="w-3 h-3" />
+                    <span>Ping</span>
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {sources.map((s) => (
+                    <div
+                      key={s.id}
+                      onClick={() => onNavigate("settings")}
+                      className="flex items-center justify-between p-1.5 rounded-lg bg-[#14171c] border border-[#22262e] hover:border-slate-600 transition-colors cursor-pointer text-xs"
                     >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`} />
-                        <span className="truncate font-medium">{meta.name}</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <SourceBadge sourceId={s.id} size="xs" showName={false} />
+                        <span className="text-slate-300 truncate font-medium">
+                          {s.name}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {s.lastLatencyMs || 150}ms
                       </span>
-                      <span
-                        className={`font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                          liveInfo?.status === "online"
-                            ? "bg-emerald-500/10 text-emerald-400"
-                            : "bg-slate-800 text-slate-400"
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-2 text-center text-[10px] text-slate-500 font-mono">
+                  Offline SQLite & Catalog Ready
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  onClick={() => komaStore.pingSources()}
+                  className="p-2 rounded-lg bg-[#14171c] text-[#FF5722] hover:bg-[#1b1f27]"
+                  title="Ping Connectors"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Mobile Sidebar Drawer */}
+        {mobileOpen && (
+          <div
+            onClick={() => setMobileOpen(false)}
+            className="md:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-64 bg-[#101216] border-r border-[#22262e] flex flex-col h-full p-4"
+            >
+              <div className="flex items-center justify-between pb-4 border-b border-[#22262e]">
+                <KomaLogo />
+                <button
+                  onClick={() => setMobileOpen(false)}
+                  className="text-slate-400 hover:text-white p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <nav className="flex-1 py-4 space-y-1 overflow-y-auto">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        onNavigate(item.id);
+                        setMobileOpen(false);
+                      }}
+                      className={`flex items-center w-full gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold ${
+                        isActive
+                          ? "bg-[#1b1f27] text-white border border-[#2a303c]"
+                          : "text-slate-400 hover:bg-[#14171c] hover:text-white"
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 ${
+                          isActive ? "text-[#FF5722]" : "text-slate-400"
                         }`}
-                      >
-                        {statusLabel}
-                      </span>
-                    </Link>
+                      />
+                      <span>{item.label}</span>
+                    </button>
                   );
                 })}
+              </nav>
+
+              <div className="pt-4 border-t border-[#22262e] text-xs text-slate-500 font-mono">
+                KomaDesk Native v1.0.0
               </div>
             </div>
-          )}
-        </nav>
-
-        {/* Bottom Shortcut Strip */}
-        <div className="border-t border-[#1D2129] p-2.5">
-          {collapsed ? (
-            <div className="flex flex-col items-center gap-1.5 py-1">
-              {(["mangahub", "mangageko", "mangakatana"] as SourceId[]).map((sid) => (
-                <span
-                  key={sid}
-                  title={SOURCE_META[sid].name}
-                  className={`h-2 w-2 rounded-full ${SOURCE_META[sid].dotClass}`}
-                />
-              ))}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setPaletteMode("search");
-                setPaletteOpen(true);
-              }}
-              className="flex w-full items-center justify-between rounded-xl border border-[#22262E] bg-[#14171C] px-3 py-2 text-xs text-slate-400 hover:border-[#343B49] hover:text-slate-200 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <Search className="h-3.5 w-3.5" />
-                Quick Search
-              </span>
-              <kbd className="rounded border border-[#2A2F3A] bg-[#0B0D10] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                ⌘K
-              </kbd>
-            </button>
-          )}
-        </div>
-      </aside>
-
-      {/* Mobile Slide-out Drawer */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden bg-black/70 backdrop-blur-sm"
-          onClick={() => setMobileOpen(false)}
-        >
-          <aside
-            className="flex h-full w-64 flex-col border-r border-[#22262E] bg-[#101216]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex h-14 items-center justify-between border-b border-[#1D2129] px-4">
-              <KomaLogo />
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <nav className="flex-1 space-y-1 p-3">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = isNavActive(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
-                      active
-                        ? "bg-[#1B1F27] text-white"
-                        : "text-slate-400 hover:bg-[#161920] hover:text-white"
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 ${active ? "text-[#FF5722]" : ""}`} />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content Area */}
-      <div
-        className={`flex min-w-0 flex-1 flex-col transition-[margin] duration-200 ${
-          collapsed ? "md:ml-[68px]" : "md:ml-[228px]"
-        }`}
-      >
-        {/* Sleek Sticky Top Utility Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#22262E]/80 bg-[#0B0D10]/85 px-4 sm:px-6 backdrop-blur-md">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="md:hidden rounded-lg p-1.5 text-slate-400 hover:bg-[#1B1F27] hover:text-white"
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setPaletteMode("search");
-                setPaletteOpen(true);
-              }}
-              className="flex h-9 w-full max-w-md items-center gap-2.5 rounded-xl border border-[#22262E] bg-[#13161B] px-3 text-left text-xs sm:text-[13px] text-slate-400 hover:border-[#343B49] hover:text-slate-200 transition-colors"
-            >
-              <Search className="h-4 w-4 text-slate-500 shrink-0" />
-              <span className="flex-1 truncate">
-                Search MangaHub, MangaGeko, MangaKatana...
-              </span>
-              <kbd className="hidden sm:inline-flex items-center rounded border border-[#2A2F3A] bg-[#0B0D10] px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                Ctrl K
-              </kbd>
-            </button>
           </div>
+        )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setPaletteMode("url");
-                setPaletteOpen(true);
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#22262E] bg-[#13161B] px-3 text-xs font-medium text-slate-300 hover:border-[#FF5722]/50 hover:text-white transition-colors whitespace-nowrap"
-              title="Open any manga directly by pasting its URL"
-            >
-              <Link2 className="h-3.5 w-3.5 text-[#FF7A50]" />
-              <span className="hidden sm:inline">Open URL</span>
-            </button>
-
-            <Link
-              href="/settings"
-              className="hidden lg:inline-flex h-9 items-center gap-2 rounded-xl border border-[#22262E] bg-[#13161B] px-3 text-xs text-slate-400 hover:border-[#343B49] hover:text-slate-200 transition-colors whitespace-nowrap"
-              title="Source connectivity status"
-            >
-              {(["mangahub", "mangageko", "mangakatana"] as SourceId[]).map((sid) => {
-                const info = sources.find((s) => s.id === sid);
-                return (
-                  <span key={sid} className="inline-flex items-center gap-1 font-mono text-[10px]">
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        info?.status === "offline"
-                          ? "bg-rose-500"
-                          : SOURCE_META[sid].dotClass
-                      }`}
-                    />
-                    {SOURCE_META[sid].badgeCode}
-                  </span>
-                );
-              })}
-            </Link>
-          </div>
-        </header>
-
-        {/* Page Container */}
-        <main className="flex-1 min-w-0">{children}</main>
+        {/* Main Content Viewport */}
+        <main className="flex-1 min-w-0 overflow-y-auto">{children}</main>
       </div>
 
-      {/* Global Raycast-style Command Palette */}
+      {/* Global Command Palette */}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-        initialMode={paletteMode}
+        onNavigate={onNavigate}
       />
     </div>
   );

@@ -1,4 +1,5 @@
-import { z } from "zod";
+export const asset = (p: string) =>
+  `${import.meta.env.BASE_URL}${p.replace(/^\//, "")}`;
 
 export const SOURCE_IDS = ["mangahub", "mangageko", "mangakatana"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
@@ -81,29 +82,6 @@ export const STATUS_LABELS: Record<ReadingStatus, string> = {
   dropped: "Dropped",
 };
 
-export interface NormalizedMangaSummary {
-  id?: number;
-  sourceId: SourceId;
-  externalSlug: string;
-  sourceUrl: string;
-  title: string;
-  coverUrl: string;
-  fallbackCover: string;
-  author?: string;
-  status: string;
-  format: string;
-  genres: string[];
-  rating: number;
-  latestChapterText: string;
-  latestChapterNum: number;
-  description?: string;
-  updatedText?: string;
-  isLive?: boolean;
-  inLibrary?: boolean;
-  readingStatus?: ReadingStatus | null;
-  unreadCount?: number;
-}
-
 export interface NormalizedChapter {
   id?: number;
   externalId: string;
@@ -114,16 +92,52 @@ export interface NormalizedChapter {
   scanlator: string;
   publishedText: string;
   pageCount: number;
+  pages?: string[];
   isRead?: boolean;
   pageIndex?: number;
   totalPages?: number;
   completed?: boolean;
 }
 
+export interface NormalizedMangaSummary {
+  id?: number;
+  sourceId: SourceId;
+  externalSlug: string;
+  sourceUrl: string;
+  title: string;
+  coverUrl: string;
+  fallbackCover: string;
+  author?: string;
+  artist?: string;
+  status: string;
+  format: string;
+  genres: string[];
+  rating: number;
+  year?: number;
+  latestChapterText: string;
+  latestChapterNum: number;
+  description?: string;
+  updatedText?: string;
+  isLive?: boolean;
+  inLibrary?: boolean;
+  readingStatus?: ReadingStatus | null;
+  unreadCount?: number;
+  altTitles?: string;
+
+  // New popularity and suggestion metrics
+  viewsToday?: number;
+  viewsMonth?: number;
+  popularityRank?: number;
+  isPopularToday?: boolean;
+  isPopularMonth?: boolean;
+  isStaffPick?: boolean;
+  isNewRelease?: boolean;
+}
+
 export interface NormalizedMangaDetail extends NormalizedMangaSummary {
   altTitles: string;
   artist: string;
-  year: number | null;
+  year: number;
   chapters: NormalizedChapter[];
   liveFetchMode: "live" | "cached" | "fallback";
   liveMessage?: string;
@@ -153,7 +167,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettingsDTO = {
   fitMode: "fit_width",
   maxWidthPx: 980,
   zoomPercent: 100,
-  pageGapPx: 6,
+  pageGapPx: 8,
   doublePageOffset: true,
   preloadCount: 4,
   brightness: 100,
@@ -163,98 +177,78 @@ export const DEFAULT_READER_SETTINGS: ReaderSettingsDTO = {
   sidebarCollapsed: false,
 };
 
-export const libraryMutateSchema = z.object({
-  sourceId: z.enum(SOURCE_IDS),
-  externalSlug: z.string().min(1).max(300),
-  readingStatus: z.enum(READING_STATUSES).optional().default("reading"),
-  category: z.string().min(1).max(60).optional().default("Default"),
-  favorite: z.boolean().optional(),
-  // Optional metadata to upsert if the manga hasn't been cached yet
-  title: z.string().optional(),
-  coverUrl: z.string().optional(),
-  sourceUrl: z.string().optional(),
-  author: z.string().optional(),
-  status: z.string().optional(),
-  format: z.string().optional(),
-  genres: z.array(z.string()).optional(),
-  latestChapterText: z.string().optional(),
-  latestChapterNum: z.number().optional(),
-});
+export interface LibraryEntry {
+  id: string;
+  sourceId: SourceId;
+  externalSlug: string;
+  readingStatus: ReadingStatus;
+  category: string;
+  favorite: boolean;
+  unreadCount: number;
+  totalChapters: number;
+  addedAt: string;
+  lastReadAt: string | null;
+  manga: NormalizedMangaSummary;
+  lastProgress: {
+    chapterExternalId: string;
+    chapterLabel: string;
+    pageIndex: number;
+    totalPages: number;
+  } | null;
+}
 
-export const libraryPatchSchema = z.object({
-  readingStatus: z.enum(READING_STATUSES).optional(),
-  category: z.string().min(1).max(60).optional(),
-  favorite: z.boolean().optional(),
-  preferredMode: z.enum(READING_MODES).nullable().optional(),
-  preferredDirection: z.enum(READING_DIRECTIONS).nullable().optional(),
-  preferredFit: z.enum(FIT_MODES).nullable().optional(),
-});
+export interface HistoryEntry {
+  id: string;
+  sourceId: SourceId;
+  externalSlug: string;
+  mangaTitle: string;
+  coverUrl: string;
+  chapterExternalId: string;
+  chapterLabel: string;
+  chapterTitle: string;
+  pageIndex: number;
+  totalPages: number;
+  timestamp: number;
+  completed: boolean;
+}
 
-export const progressSaveSchema = z.object({
-  sourceId: z.enum(SOURCE_IDS),
-  externalSlug: z.string().min(1),
-  chapterExternalId: z.string().min(1),
-  chapterLabel: z.string().optional(),
-  chapterTitle: z.string().optional(),
-  pageIndex: z.number().int().min(0),
-  totalPages: z.number().int().min(1),
-  scrollRatio: z.number().min(0).max(1).optional().default(0),
-  completed: z.boolean().optional(),
-});
+export interface ReleaseUpdate {
+  id: string;
+  sourceId: SourceId;
+  externalSlug: string;
+  mangaTitle: string;
+  coverUrl: string;
+  chapterExternalId: string;
+  chapterLabel: string;
+  chapterTitle: string;
+  timeText: string;
+  timestamp: number;
+  isRead: boolean;
+}
 
-export const chapterMarkSchema = z.object({
-  sourceId: z.enum(SOURCE_IDS),
-  externalSlug: z.string().min(1),
-  chapterExternalIds: z.array(z.string()).optional(),
-  markAll: z.boolean().optional(),
-  upToChapterNumber: z.number().optional(),
-  isRead: z.boolean(),
-});
-
-export const settingsPatchSchema = z.object({
-  readingMode: z.enum(READING_MODES).optional(),
-  readingDirection: z.enum(READING_DIRECTIONS).optional(),
-  fitMode: z.enum(FIT_MODES).optional(),
-  maxWidthPx: z.number().int().min(480).max(1920).optional(),
-  zoomPercent: z.number().int().min(50).max(180).optional(),
-  pageGapPx: z.number().int().min(0).max(48).optional(),
-  doublePageOffset: z.boolean().optional(),
-  preloadCount: z.number().int().min(1).max(12).optional(),
-  brightness: z.number().int().min(40).max(120).optional(),
-  warmTint: z.boolean().optional(),
-  autoHideHud: z.boolean().optional(),
-  showPageNumberBadge: z.boolean().optional(),
-  sidebarCollapsed: z.boolean().optional(),
-});
-
-export const sourcePatchSchema = z.object({
-  id: z.enum(SOURCE_IDS),
-  enabled: z.boolean().optional(),
-  baseUrl: z.string().url().optional(),
-  apiUrl: z.string().url().nullable().optional(),
-  refererUrl: z.string().url().optional(),
-  authToken: z.string().max(500).nullable().optional(),
-  customCookie: z.string().max(4000).nullable().optional(),
-});
+export interface SourceConfig {
+  id: SourceId;
+  name: string;
+  displayAlias: string;
+  badgeCode: string;
+  accentColor: string;
+  baseUrl: string;
+  apiUrl: string | null;
+  refererUrl: string;
+  description: string;
+  enabled: boolean;
+  authToken: string | null;
+  customCookie: string | null;
+  status: "online" | "cached" | "offline";
+  statusNote: string;
+  lastLatencyMs: number | null;
+  lastCheckedAt: string | null;
+}
 
 export function isValidSourceId(value: string): value is SourceId {
-  return (SOURCE_IDS as readonly string[]).includes(value);
+  return (SOURCE_IDS as readonly string[]).includes(value as SourceId);
 }
 
-/**
- * Resolve any cover or page image URL into a safe local path or Referer-proxied endpoint.
- */
-export function toProxiedImageUrl(url: string, sourceId: SourceId): string {
-  if (!url) return "/images/cover-kurogane.png";
-  if (url.startsWith("/images/") || url.startsWith("/api/proxy/image")) {
-    return url;
-  }
-  return `/api/proxy/image?source=${encodeURIComponent(sourceId)}&url=${encodeURIComponent(url)}`;
-}
-
-/**
- * Parse a direct manga URL pasted by the user into { sourceId, externalSlug }.
- */
 export function parseDirectMangaUrl(
   rawUrl: string
 ): { sourceId: SourceId; externalSlug: string } | null {
