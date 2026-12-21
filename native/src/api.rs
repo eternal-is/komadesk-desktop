@@ -1701,7 +1701,7 @@ pub async fn suggested(
                     }
                     pool.push(item);
                 }
-            }
+            };
         }
     }
 
