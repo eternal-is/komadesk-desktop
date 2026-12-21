@@ -782,7 +782,7 @@ impl eframe::App for KomaDeskApp {
         egui::CentralPanel::default()
             .frame(Frame::default().fill(BG).inner_margin(Margin::same(18)))
             .show(ctx, |ui| {
-                ScrollArea::vertical()
+                ScrollArea::both()
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.view {
                         View::Discover => self.draw_discover(ui),
@@ -1505,23 +1505,28 @@ impl KomaDeskApp {
                 ui.label("Loading live trending feeds…");
             });
         } else {
-            ui.horizontal_wrapped(|ui| {
-                for entry in live_today.iter().take(6) {
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("#{}", entry.rank))
-                                    .size(11.5)
-                                    .strong()
-                                    .monospace()
-                                    .color(ACCENT_HOVER),
-                            );
-                            ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
-                        });
-                        self.draw_manga_card(ui, &entry.manga, 176.0);
+            ScrollArea::horizontal()
+                .id_salt("discover-trending-today-scroll")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        for entry in live_today.iter().take(12) {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("#{}", entry.rank))
+                                            .size(11.5)
+                                            .strong()
+                                            .monospace()
+                                            .color(ACCENT_HOVER),
+                                    );
+                                    ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
+                                });
+                                self.draw_manga_card(ui, &entry.manga, 176.0);
+                            });
+                        }
                     });
-                }
-            });
+                });
         }
         ui.add_space(22.0);
 
@@ -2719,18 +2724,23 @@ impl KomaDeskApp {
                 "Suggested Like This",
                 "Recommendations matched by genres, author & synopsis",
             );
-            ui.horizontal_wrapped(|ui| {
-                for s in &similar {
-                    ui.vertical(|ui| {
-                        self.draw_manga_card(ui, &s.manga, 160.0);
-                        ui.label(
-                            RichText::new(&s.reason)
-                                .size(10.5)
-                                .color(ACCENT_HOVER),
-                        );
+            ScrollArea::horizontal()
+                .id_salt("detail-suggested-scroll")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        for s in &similar {
+                            ui.vertical(|ui| {
+                                self.draw_manga_card(ui, &s.manga, 160.0);
+                                ui.label(
+                                    RichText::new(&s.reason)
+                                        .size(10.5)
+                                        .color(ACCENT_HOVER),
+                                );
+                            });
+                        }
                     });
-                }
-            });
+                });
         }
 
         ui.add_space(18.0);
@@ -2981,13 +2991,18 @@ impl KomaDeskApp {
                                 self.ensure_image(next, source);
                             }
                         }
-                        ui.centered_and_justified(|ui| {
-                            if let Some(tex) = self.textures.get(&url) {
-                                paint_scaled_image(ui, tex, &self.settings);
-                            } else {
-                                ui.spinner();
-                            }
-                        });
+                        ScrollArea::both()
+                            .id_salt("reader-single-scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.centered_and_justified(|ui| {
+                                    if let Some(tex) = self.textures.get(&url) {
+                                        paint_scaled_image(ui, tex, &self.settings);
+                                    } else {
+                                        ui.spinner();
+                                    }
+                                });
+                            });
                     }
                     ReadingMode::DoublePage => {
                         let idx = reader.current_page.min(page_count - 1);
@@ -3005,20 +3020,25 @@ impl KomaDeskApp {
                         } else {
                             indices.clone()
                         };
-                        ui.horizontal_centered(|ui| {
-                            for i in ordered {
-                                let url = &reader.pages[i];
-                                if let Some(tex) = self.textures.get(url) {
-                                    let max_w = ui.available_width()
-                                        / if indices.len() == 2 { 2.05 } else { 1.0 };
-                                    let size =
-                                        scaled_size(tex.size_vec2(), &self.settings, Some(max_w));
-                                    ui.add(egui::Image::new(tex).fit_to_exact_size(size));
-                                } else {
-                                    ui.spinner();
-                                }
-                            }
-                        });
+                        ScrollArea::both()
+                            .id_salt("reader-double-scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    for i in ordered {
+                                        let url = &reader.pages[i];
+                                        if let Some(tex) = self.textures.get(url) {
+                                            let max_w = ui.available_width()
+                                                / if indices.len() == 2 { 2.05 } else { 1.0 };
+                                            let size =
+                                                scaled_size(tex.size_vec2(), &self.settings, Some(max_w));
+                                            ui.add(egui::Image::new(tex).fit_to_exact_size(size));
+                                        } else {
+                                            ui.spinner();
+                                        }
+                                    }
+                                });
+                            });
                     }
                 }
             });
