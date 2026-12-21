@@ -13,6 +13,7 @@ import {
 import { MangaCover } from "../components/MangaCover";
 import { SourceBadge } from "../components/SourceBadge";
 import { type SourceId, type NormalizedMangaDetail } from "../lib/types";
+import { computeFeaturedRankings, type FeaturedTimeframe } from "../lib/featured";
 import { komaStore } from "../lib/storage";
 import { useToast } from "../components/ToastProvider";
 
@@ -47,62 +48,56 @@ export function TrendingView({ onSelectManga, onReadChapter }: TrendingViewProps
     return num.toLocaleString();
   };
 
-  // Filter & Rank Manga based on selected timeframe
-  const rankedManga = useMemo(() => {
-    let list = catalog.filter((m) => {
+  // Filter & Rank Manga based on selected timeframe using test_build_2 featured scoring
+  const rankedEntries = useMemo(() => {
+    const filtered = catalog.filter((m) => {
       if (selectedSource !== "all" && m.sourceId !== selectedSource) return false;
       if (selectedFormat !== "all" && m.format.toLowerCase() !== selectedFormat.toLowerCase())
         return false;
       return true;
     });
-
-    list.sort((a, b) => {
-      if (timeframe === "today") {
-        return (b.viewsToday || 0) - (a.viewsToday || 0);
-      }
-      if (timeframe === "month") {
-        return (b.viewsMonth || 0) - (a.viewsMonth || 0);
-      }
-      if (timeframe === "year") {
-        return (b.viewsYear || 0) - (a.viewsYear || 0);
-      }
-      if (timeframe === "all_time") {
-        return (b.viewsAllTime || 0) - (a.viewsAllTime || 0);
-      }
-      return 0;
-    });
-
-    return list;
+    return computeFeaturedRankings(filtered, timeframe as FeaturedTimeframe);
   }, [catalog, timeframe, selectedSource, selectedFormat]);
+
+  const rankedManga = useMemo(() => rankedEntries.map((e) => e.manga), [rankedEntries]);
+  const rankedByKey = useMemo(() => {
+    const map = new Map<string, (typeof rankedEntries)[number]>();
+    for (const e of rankedEntries) {
+      map.set(`${e.manga.sourceId}:${e.manga.externalSlug}`, e);
+    }
+    return map;
+  }, [rankedEntries]);
 
   // Top 3 for Podium
   const topThree = useMemo(() => rankedManga.slice(0, 3), [rankedManga]);
 
   const getTimeframeMetric = (m: NormalizedMangaDetail) => {
+    const entry = rankedByKey.get(`${m.sourceId}:${m.externalSlug}`);
+    const scoreBadge = entry ? `${entry.scorePct}% score` : `★ ${m.rating.toFixed(1)}`;
     switch (timeframe) {
       case "today":
         return {
           label: "Reads Today",
-          value: formatReads(m.viewsToday),
-          trend: `+${m.growthPercentToday || 24}%`,
+          value: m.viewsToday ? formatReads(m.viewsToday) : entry?.ageLabel || "Live",
+          trend: entry?.reason || `+${m.growthPercentToday || 12}%`,
         };
       case "month":
         return {
           label: "Monthly Reads",
-          value: formatReads(m.viewsMonth),
-          trend: "Top 10 /mo",
+          value: m.viewsMonth ? formatReads(m.viewsMonth) : scoreBadge,
+          trend: entry?.reason || scoreBadge,
         };
       case "year":
         return {
-          label: "2024-2025 Reads",
-          value: formatReads(m.viewsYear),
-          trend: "Annual Hit",
+          label: `${new Date().getFullYear()} Score`,
+          value: m.viewsYear ? formatReads(m.viewsYear) : scoreBadge,
+          trend: entry?.reason || scoreBadge,
         };
       case "all_time":
         return {
           label: "All Time Reads",
-          value: formatReads(m.viewsAllTime),
-          trend: "Legendary",
+          value: m.viewsAllTime ? formatReads(m.viewsAllTime) : scoreBadge,
+          trend: entry?.reason || scoreBadge,
         };
     }
   };

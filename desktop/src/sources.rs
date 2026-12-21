@@ -285,6 +285,7 @@ fn parse_mangakatana_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: updated,
         });
     }
     items
@@ -509,6 +510,7 @@ async fn mangakatana_detail(
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: String::new(),
         },
         alt_titles,
         artist: authors.get(1).cloned().unwrap_or_default(),
@@ -581,6 +583,7 @@ fn parse_mangageko_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
     let ch_sel = Selector::parse(".chapter-title, .novel-stats strong").unwrap();
     let author_sel = Selector::parse("h6").unwrap();
     let score_sel = Selector::parse(".score").unwrap();
+    let stats_span_sel = Selector::parse(".novel-stats span").unwrap();
     let summary_sel = Selector::parse(".summary").unwrap();
 
     let mut items = Vec::new();
@@ -667,6 +670,16 @@ fn parse_mangageko_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
         .ok()
         .filter(|r| *r > 0.0 && *r <= 5.0)
         .unwrap_or(4.6);
+        let updated = clean_text(
+            &el.select(&stats_span_sel)
+                .next()
+                .map(|s| s.text().collect::<String>())
+                .unwrap_or_default(),
+        )
+        .replacen("update", "", 1)
+        .replacen("Added", "", 1)
+        .trim()
+        .to_string();
         let description = clean_text(
             &el.select(&summary_sel)
                 .next()
@@ -694,6 +707,7 @@ fn parse_mangageko_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: updated,
         });
     }
 
@@ -930,6 +944,7 @@ async fn mangageko_detail(
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: String::new(),
         },
         alt_titles: String::new(),
         artist: String::new(),
@@ -1101,6 +1116,7 @@ fn map_mangahub_rows(data: &Value, config: &SourceConfig) -> Vec<MangaSummary> {
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: String::new(),
         });
     }
     items
@@ -1276,6 +1292,7 @@ async fn mangahub_detail(
             reading_status: crate::models::ReadingStatus::Reading,
             unread_count: 0,
             is_live: true,
+            updated_text: String::new(),
         },
         alt_titles: m
             .get("alternativeTitle")

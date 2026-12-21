@@ -42,6 +42,8 @@ impl TrendingTimeframe {
 pub struct RankedManga {
     pub rank: usize,
     pub score: f32,
+    pub score_pct: u32,
+    pub age_label: String,
     pub reason: String,
     pub manga: MangaSummary,
 }
@@ -319,7 +321,8 @@ fn ingest_feed(
         *rank += 1;
         let current_rank = *rank;
         let key = (item.source, item.slug.clone());
-        let age = parse_age_minutes(&item.description)
+        let age = parse_age_minutes(&item.updated_text)
+            .or_else(|| parse_age_minutes(&item.description))
             .or_else(|| parse_age_minutes(&item.latest_chapter_text));
 
         if let Some(existing) = map.get_mut(&key) {
@@ -372,6 +375,7 @@ pub fn rank_trending_feeds(
         }
     };
 
+    let has_live = !popular.is_empty() || !latest.is_empty();
     let mut scored: Vec<(Candidate, f32)> = Vec::new();
     for c in map.into_values() {
         let quality = 0.6 * (c.manga.rating.clamp(0.0, 5.0) / 5.0)
@@ -380,30 +384,38 @@ pub fn rank_trending_feeds(
         let lat = inv_rank(c.latest_rank);
         let age = c.age_minutes;
 
-        let score = match timeframe {
+        let score_opt: Option<f32> = match timeframe {
             TrendingTimeframe::Today => {
-                let decay = age.map(|a| (-a / 720.0).exp()).unwrap_or(0.35);
-                let fresh_bonus = if age.map(|a| a <= 1440.0).unwrap_or(false) {
-                    0.18
+                let fresh = age.map(|a| a <= 1440.0).unwrap_or(false);
+                let top_of_latest = c.latest_rank > 0 && c.latest_rank <= 12;
+                if has_live && !fresh && !top_of_latest {
+                    None
                 } else {
-                    0.0
-                };
-                1.15 * lat * decay + 0.42 * quality + 0.30 * pop + fresh_bonus
+                    let decay = age.map(|a| (-a / 720.0).exp()).unwrap_or(0.35);
+                    Some(1.15 * lat * decay + 0.42 * quality + 0.30 * pop + if fresh { 0.18 } else { 0.0 })
+                }
             }
             TrendingTimeframe::ThisMonth => {
-                let decay = age.map(|a| (-a / 20160.0).exp()).unwrap_or(0.40);
-                0.62 * pop + 0.55 * lat * decay + 0.48 * quality
+                let within = age.map(|a| a <= 44640.0).unwrap_or(true);
+                if has_live && !within {
+                    None
+                } else {
+                    let decay = age.map(|a| (-a / 20160.0).exp()).unwrap_or(0.40);
+                    Some(0.62 * pop + 0.55 * lat * decay + 0.48 * quality)
+                }
             }
             TrendingTimeframe::ThisYear => {
-                0.85 * pop + 0.62 * quality + 0.18 * lat
+                Some(0.85 * pop + 0.62 * quality + 0.18 * lat)
             }
             TrendingTimeframe::AllTime => {
-                1.0 * pop + 0.90 * quality + 0.12 * lat + if c.manga.is_live { 0.05 } else { 0.0 }
+                Some(1.0 * pop + 0.90 * quality + 0.12 * lat + if c.manga.is_live { 0.05 } else { 0.0 })
             }
         };
 
-        if score > 0.0 {
-            scored.push((c, score));
+        if let Some(score) = score_opt {
+            if score > 0.0 {
+                scored.push((c, score));
+            }
         }
     }
 
@@ -441,6 +453,7 @@ pub fn rank_trending_feeds(
         scored = remaining;
     }
 
+    let max_score = picked.first().map(|(_, s)| *s).unwrap_or(1.0).max(0.0001);
     picked
         .into_iter()
         .enumerate()
@@ -487,6 +500,8 @@ pub fn rank_trending_feeds(
             RankedManga {
                 rank: idx + 1,
                 score,
+                score_pct: ((score / max_score) * 100.0).round() as u32,
+                age_label: age_str,
                 reason,
                 manga: c.manga,
             }

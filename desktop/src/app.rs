@@ -1664,6 +1664,30 @@ impl KomaDeskApp {
             return;
         }
 
+        let live_sources_label: Vec<&str> = self
+            .trending_statuses
+            .iter()
+            .filter(|s| s.live)
+            .map(|s| s.source.name())
+            .collect();
+        ui.label(
+            RichText::new(format!(
+                "{} ranked titles · Live sources: {} · {} popular + {} latest candidates",
+                ranked.len(),
+                if live_sources_label.is_empty() {
+                    "Cached".to_string()
+                } else {
+                    live_sources_label.join(", ")
+                },
+                self.trending_popular.len(),
+                self.trending_latest.len(),
+            ))
+            .size(11.0)
+            .monospace()
+            .color(DIM),
+        );
+        ui.add_space(10.0);
+
         ui.horizontal_wrapped(|ui| {
             for entry in ranked.iter().take(24) {
                 ui.vertical(|ui| {
@@ -1681,7 +1705,11 @@ impl KomaDeskApp {
                                 .monospace()
                                 .color(rank_color),
                         );
-                        ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
+                        ui.label(
+                            RichText::new(format!("{}% · {}", entry.score_pct, entry.reason))
+                                .size(10.5)
+                                .color(MUTED),
+                        );
                     });
                     self.draw_manga_card(ui, &entry.manga, 176.0);
                 });

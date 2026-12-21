@@ -1096,6 +1096,7 @@ impl Database {
                 reading_status: ReadingStatus::from_str(&entry.reading_status),
                 unread_count: 0,
                 is_live: false,
+                updated_text: String::new(),
             };
             let status = summary.reading_status;
             self.add_to_library(&summary, status, &entry.category)?;
@@ -1148,6 +1149,7 @@ fn row_to_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<MangaSummary> {
         reading_status: ReadingStatus::from_str(&r.get::<_, String>("reading_status")?),
         unread_count: r.get("unread_count")?,
         is_live: false,
+        updated_text: row.get::<_, String>("updated_at").unwrap_or_default(),
     })
 }
 
@@ -1270,6 +1272,7 @@ fn make_showcase(
             reading_status: ReadingStatus::Reading,
             unread_count: 0,
             is_live: false,
+            updated_text: String::new(),
         },
         is_showcase: true,
         library: None,
@@ -1496,6 +1499,7 @@ fn seed_catalog() -> Vec<SeedManga> {
             reading_status: ReadingStatus::Reading,
             unread_count: 2,
             is_live: false,
+            updated_text: String::new(),
         },
         is_showcase: false,
         library: Some(SeedLibrary {
@@ -1533,6 +1537,7 @@ fn seed_catalog() -> Vec<SeedManga> {
             reading_status: ReadingStatus::PlanToRead,
             unread_count: 0,
             is_live: false,
+            updated_text: String::new(),
         },
         is_showcase: false,
         library: Some(SeedLibrary {
@@ -1569,6 +1574,7 @@ fn seed_catalog() -> Vec<SeedManga> {
             reading_status: ReadingStatus::Reading,
             unread_count: 1,
             is_live: false,
+            updated_text: String::new(),
         },
         is_showcase: false,
         library: Some(SeedLibrary {
@@ -1614,6 +1620,7 @@ fn seed_catalog() -> Vec<SeedManga> {
             reading_status: ReadingStatus::OnHold,
             unread_count: 0,
             is_live: false,
+            updated_text: String::new(),
         },
         is_showcase: false,
         library: Some(SeedLibrary {

@@ -284,6 +284,8 @@ pub struct MangaSummary {
     pub reading_status: ReadingStatus,
     pub unread_count: i64,
     pub is_live: bool,
+    #[serde(default)]
+    pub updated_text: String,
 }
 
 impl MangaSummary {
