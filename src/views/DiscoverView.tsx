@@ -23,6 +23,7 @@ import {
   parseDirectMangaUrl,
 } from "../lib/types";
 import { komaStore } from "../lib/storage";
+import { computeSuggestions } from "../lib/suggest";
 import { useToast } from "../components/ToastProvider";
 
 interface DiscoverViewProps {
@@ -64,6 +65,10 @@ export function DiscoverView({
   }, [catalog]);
 
   const currentHero = heroItems[activeHeroIdx] || heroItems[0] || catalog[0];
+
+  const suggestedItems = useMemo(() => {
+    return computeSuggestions(catalog, library, null, 6);
+  }, [catalog, library]);
 
   // In-progress quick resume
   const inProgressItems = useMemo(() => {
@@ -749,6 +754,65 @@ export function DiscoverView({
           </div>
         )}
       </section>
+
+      {/* Suggested For You (Ported from test_build_2 recommendation scoring) */}
+      {suggestedItems.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#FF5722]" />
+              <h2 className="text-base sm:text-lg font-display font-bold text-white">
+                Suggested For You
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500 hidden sm:inline">
+                · matched to your shelf &amp; genres
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 sm:gap-4">
+            {suggestedItems.map(({ manga: m, reason }) => {
+              const libEntry = library.find(
+                (item) =>
+                  item.sourceId === m.sourceId &&
+                  item.externalSlug === m.externalSlug
+              );
+              return (
+                <div key={`sug-${m.sourceId}-${m.externalSlug}`} className="space-y-1.5">
+                  <MangaCard
+                    manga={m}
+                    unreadCount={libEntry?.unreadCount}
+                    readingStatus={libEntry?.readingStatus}
+                    favorite={libEntry?.favorite}
+                    resumeChapterId={libEntry?.lastProgress?.chapterExternalId}
+                    resumeChapterLabel={libEntry?.lastProgress?.chapterLabel}
+                    onSelect={onSelectManga}
+                    onQuickRead={(src, slug, chId) =>
+                      onReadChapter(src, slug, chId || "chapter-1")
+                    }
+                    onToggleFavorite={(src, slug) => {
+                      if (libEntry) {
+                        komaStore.toggleFavorite(src, slug);
+                      } else {
+                        komaStore.addToLibrary(m, "reading");
+                        komaStore.toggleFavorite(src, slug);
+                      }
+                      toast({
+                        title: "Favorites Updated",
+                        description: `Toggled favorite for "${m.title}"`,
+                        type: "success",
+                      });
+                    }}
+                    onGenreClick={(g) => setSelectedGenre(g)}
+                  />
+                  <p className="text-[10px] font-mono text-[#FF7A50] truncate px-1">
+                    {reason}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Source Connector Status Footnote */}
       <section className="pt-4 border-t border-[#22262e] grid grid-cols-1 sm:grid-cols-3 gap-3">
