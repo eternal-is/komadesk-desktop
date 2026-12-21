@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { parseLocalFilesToChapter } from "../lib/cbz";
 import {
+  fetchLiveChapterPagesViaProxy,
+  isLocalProxyAvailable,
+} from "../lib/localProxy";
+import {
   type SourceId,
   type ReadingMode,
   type ReadingDirection,
@@ -105,13 +109,46 @@ export function ReaderView({
       ? manga.chapters[currentChapterIndex - 1]
       : null;
 
-  // Pages array — only real pages (no hardcoded sample ink fallback)
+  // Pages array — real local CBZ pages or live proxy pages (no hardcoded ink fallback)
+  const [proxyPages, setProxyPages] = useState<string[]>([]);
+  const [proxyLoading, setProxyLoading] = useState(false);
+
+  useEffect(() => {
+    setProxyPages([]);
+    if (!manga || !currentChapter) return;
+    if (currentChapter.pages && currentChapter.pages.length > 0) return;
+
+    let cancelled = false;
+    setProxyLoading(true);
+    (async () => {
+      try {
+        const up = await isLocalProxyAvailable();
+        if (!up || cancelled) return;
+        const live = await fetchLiveChapterPagesViaProxy(
+          manga.title,
+          currentChapter.chapterNumber
+        );
+        if (!cancelled && live.length > 0) {
+          setProxyPages(live);
+        }
+      } catch {
+        // ignore proxy errors
+      } finally {
+        if (!cancelled) setProxyLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [manga, currentChapter]);
+
   const pages: string[] = useMemo(() => {
     if (currentChapter?.pages && currentChapter.pages.length > 0) {
       return currentChapter.pages;
     }
-    return [];
-  }, [currentChapter]);
+    return proxyPages;
+  }, [currentChapter, proxyPages]);
 
   const totalPages = pages.length;
 
@@ -638,11 +675,12 @@ export function ReaderView({
               <FolderOpen className="w-6 h-6" />
             </div>
             <h2 className="text-lg font-display font-bold text-white">
-              Load Real Chapter Pages
+              {proxyLoading ? "Fetching Live Chapter Pages..." : "Load Real Chapter Pages"}
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              This browser edition cannot directly scrape third-party manga HTML due to browser CORS restrictions.
-              Open or drop a <code className="text-[#FF5722]">.cbz</code>, <code className="text-[#FF5722]">.zip</code>, or image folder here to read real pages — or use the native Windows app (<code className="text-[#FF5722]">komadesk.exe</code>) for direct live scraping.
+              {proxyLoading
+                ? "Connecting to your local KomaDesk proxy (127.0.0.1:4173) to fetch live pages..."
+                : <>Open or drop a <code className="text-[#FF5722]">.cbz</code>, <code className="text-[#FF5722]">.zip</code>, or image folder here to read real pages. To fetch live MangaKatana pages right in the browser, run <code className="text-[#FF5722]">npm run proxy</code> locally — or use <code className="text-[#FF5722]">komadesk.exe</code> on Windows.</>}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
