@@ -1701,8 +1701,8 @@ pub async fn suggested(
                     }
                     pool.push(item);
                 }
-            };
-        }
+            }
+        };
     }
 
     if pool.len() < 24 {
