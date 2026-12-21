@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { parseLocalFilesToChapter } from "../lib/cbz";
 import {
-  asset,
   type SourceId,
   type ReadingMode,
   type ReadingDirection,
@@ -106,20 +105,12 @@ export function ReaderView({
       ? manga.chapters[currentChapterIndex - 1]
       : null;
 
-  // Pages array
+  // Pages array — only real pages (no hardcoded sample ink fallback)
   const pages: string[] = useMemo(() => {
     if (currentChapter?.pages && currentChapter.pages.length > 0) {
       return currentChapter.pages;
     }
-    // Fallback high-contrast ink artwork pages
-    return [
-      asset("images/manga-page-01.png"),
-      asset("images/manga-page-02.png"),
-      asset("images/manga-page-03.png"),
-      asset("images/manga-page-04.png"),
-      asset("images/manga-page-01.png"),
-      asset("images/manga-page-03.png"),
-    ];
+    return [];
   }, [currentChapter]);
 
   const totalPages = pages.length;
@@ -633,7 +624,47 @@ export function ReaderView({
       </div>
 
       {/* ================= READER CANVAS CONTENT ================= */}
-      <div className="pt-16 pb-24 min-h-screen flex flex-col items-center justify-center">
+      <div
+        className="pt-16 pb-24 min-h-screen flex flex-col items-center justify-center"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleLoadLocalIntoReader(e.dataTransfer.files);
+        }}
+      >
+        {pages.length === 0 ? (
+          <div className="max-w-lg mx-4 p-6 sm:p-8 rounded-2xl bg-[#14171c] border border-[#22262e] text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 mx-auto rounded-xl bg-[#FF5722]/15 text-[#FF5722] flex items-center justify-center">
+              <FolderOpen className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-display font-bold text-white">
+              Load Real Chapter Pages
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              This browser edition cannot directly scrape third-party manga HTML due to browser CORS restrictions.
+              Open or drop a <code className="text-[#FF5722]">.cbz</code>, <code className="text-[#FF5722]">.zip</code>, or image folder here to read real pages — or use the native Windows app (<code className="text-[#FF5722]">komadesk.exe</code>) for direct live scraping.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => localFileRef.current?.click()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FF5722] hover:bg-[#e64a19] text-white text-xs font-semibold transition-colors"
+              >
+                <FolderOpen className="w-4 h-4" />
+                Open .CBZ / .ZIP / Images
+              </button>
+              <a
+                href="https://github.com/eternal-is/komadesk-desktop/releases/tag/v3.0.0"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1b1f27] hover:bg-[#22262e] border border-[#2a303c] text-slate-200 text-xs font-semibold transition-colors"
+              >
+                Download komadesk.exe (Windows)
+              </a>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* MODE 1: LONG STRIP MODE */}
         {settings.readingMode === "long_strip" && (
           <div
@@ -798,6 +829,8 @@ export function ReaderView({
             </div>
           </div>
         )}
+        </>
+        )}
       </div>
 
       {/* ================= FLOATING BOTTOM SCRUBBER HUD ================= */}
@@ -827,14 +860,15 @@ export function ReaderView({
           {/* Interactive Page Scrubber Slider */}
           <div className="flex-1 flex items-center gap-3 min-w-0">
             <span className="text-xs font-mono font-semibold text-[#FF5722] shrink-0">
-              p. {currentPageIndex + 1}
+              {totalPages > 0 ? `p. ${currentPageIndex + 1}` : "p. 0"}
             </span>
 
             <input
               type="range"
               min={0}
-              max={totalPages - 1}
-              value={currentPageIndex}
+              max={Math.max(0, totalPages - 1)}
+              disabled={totalPages === 0}
+              value={totalPages > 0 ? currentPageIndex : 0}
               onChange={(e) => {
                 const idx = parseInt(e.target.value, 10);
                 scrollToPageIndex(idx);

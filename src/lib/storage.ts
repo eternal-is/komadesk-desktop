@@ -10,245 +10,28 @@
   type NormalizedMangaDetail,
   DEFAULT_READER_SETTINGS,
 } from "./types";
-import { INITIAL_MANGA_CATALOG, INITIAL_SOURCES } from "./data";
+import { INITIAL_SOURCES } from "./data";
 import { fetchLiveCatalog } from "./anilist";
 
 const STORAGE_KEYS = {
-  LIBRARY: "komadesk_library_v1",
-  HISTORY: "komadesk_history_v1",
-  SETTINGS: "komadesk_settings_v1",
-  SOURCES: "komadesk_sources_v1",
-  CUSTOM_MANGA: "komadesk_custom_manga_v1",
-  UPDATES: "komadesk_updates_v1",
+  LIBRARY: "komadesk_library_v2",
+  HISTORY: "komadesk_history_v2",
+  SETTINGS: "komadesk_settings_v2",
+  SOURCES: "komadesk_sources_v2",
+  CUSTOM_MANGA: "komadesk_custom_manga_v2",
+  UPDATES: "komadesk_updates_v2",
 };
 
 export function getInitialLibrary(): LibraryEntry[] {
-  // Pre-seed some library entries so the user has immediate reading states
-  const kurogane = INITIAL_MANGA_CATALOG.find(
-    (m) => m.externalSlug === "kurogane-rain-protocol"
-  )!;
-  const abyss = INITIAL_MANGA_CATALOG.find(
-    (m) => m.externalSlug === "abyss-gate-sovereign"
-  )!;
-  const vermilion = INITIAL_MANGA_CATALOG.find(
-    (m) => m.externalSlug === "vermilion-forge-chronicles"
-  )!;
-  const starlight = INITIAL_MANGA_CATALOG.find(
-    (m) => m.externalSlug === "starlight-terminus"
-  )!;
-  const witch = INITIAL_MANGA_CATALOG.find(
-    (m) => m.externalSlug === "the-witch-and-the-mercenary.27439"
-  )!;
-
-  return [
-    {
-      id: "lib-kurogane",
-      sourceId: "mangahub",
-      externalSlug: "kurogane-rain-protocol",
-      readingStatus: "reading",
-      category: "Seinen",
-      favorite: true,
-      unreadCount: 4,
-      totalChapters: 18,
-      addedAt: new Date(Date.now() - 86400000 * 12).toISOString(),
-      lastReadAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-      manga: kurogane,
-      lastProgress: {
-        chapterExternalId: "chapter-14",
-        chapterLabel: "Ch. 14",
-        pageIndex: 2,
-        totalPages: 6,
-      },
-    },
-    {
-      id: "lib-abyss",
-      sourceId: "mangahub",
-      externalSlug: "abyss-gate-sovereign",
-      readingStatus: "reading",
-      category: "Action",
-      favorite: true,
-      unreadCount: 5,
-      totalChapters: 14,
-      addedAt: new Date(Date.now() - 86400000 * 8).toISOString(),
-      lastReadAt: new Date(Date.now() - 3600000 * 7).toISOString(),
-      manga: abyss,
-      lastProgress: {
-        chapterExternalId: "chapter-10",
-        chapterLabel: "Ch. 10",
-        pageIndex: 3,
-        totalPages: 6,
-      },
-    },
-    {
-      id: "lib-vermilion",
-      sourceId: "mangahub",
-      externalSlug: "vermilion-forge-chronicles",
-      readingStatus: "plan_to_read",
-      category: "Historical",
-      favorite: false,
-      unreadCount: 12,
-      totalChapters: 12,
-      addedAt: new Date(Date.now() - 86400000 * 4).toISOString(),
-      lastReadAt: null,
-      manga: vermilion,
-      lastProgress: null,
-    },
-    {
-      id: "lib-witch",
-      sourceId: "mangakatana",
-      externalSlug: "the-witch-and-the-mercenary.27439",
-      readingStatus: "reading",
-      category: "Seinen",
-      favorite: true,
-      unreadCount: 6,
-      totalChapters: 8,
-      addedAt: new Date(Date.now() - 86400000 * 15).toISOString(),
-      lastReadAt: new Date(Date.now() - 86400000 * 1).toISOString(),
-      manga: witch,
-      lastProgress: {
-        chapterExternalId: "chapter-24",
-        chapterLabel: "Ch. 24",
-        pageIndex: 4,
-        totalPages: 6,
-      },
-    },
-    {
-      id: "lib-starlight",
-      sourceId: "mangahub",
-      externalSlug: "starlight-terminus",
-      readingStatus: "completed",
-      category: "Sci-Fi",
-      favorite: false,
-      unreadCount: 0,
-      totalChapters: 10,
-      addedAt: new Date(Date.now() - 86400000 * 20).toISOString(),
-      lastReadAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-      manga: starlight,
-      lastProgress: {
-        chapterExternalId: "chapter-10",
-        chapterLabel: "Ch. 10",
-        pageIndex: 5,
-        totalPages: 6,
-      },
-    },
-  ];
+  return [];
 }
 
 export function getInitialHistory(): HistoryEntry[] {
-  return [
-    {
-      id: "hist-1",
-      sourceId: "mangahub",
-      externalSlug: "kurogane-rain-protocol",
-      mangaTitle: "Kurogane: Rain Protocol",
-      coverUrl: asset("images/cover-kurogane.png"),
-      chapterExternalId: "chapter-14",
-      chapterLabel: "Ch. 14",
-      chapterTitle: "Monsoon Duel (Part 1)",
-      pageIndex: 2,
-      totalPages: 6,
-      timestamp: Date.now() - 3600000 * 2,
-      completed: false,
-    },
-    {
-      id: "hist-2",
-      sourceId: "mangahub",
-      externalSlug: "abyss-gate-sovereign",
-      mangaTitle: "Abyss Gate Sovereign",
-      coverUrl: asset("images/cover-abyss.png"),
-      chapterExternalId: "chapter-10",
-      chapterLabel: "Ch. 10",
-      chapterTitle: "Riftwalker's Trial",
-      pageIndex: 3,
-      totalPages: 6,
-      timestamp: Date.now() - 3600000 * 7,
-      completed: false,
-    },
-    {
-      id: "hist-3",
-      sourceId: "mangakatana",
-      externalSlug: "the-witch-and-the-mercenary.27439",
-      mangaTitle: "The Witch and the Mercenary",
-      coverUrl: asset("images/cover-kurogane.png"),
-      chapterExternalId: "chapter-24",
-      chapterLabel: "Ch. 24",
-      chapterTitle: "The Scent of Ash and Salt",
-      pageIndex: 4,
-      totalPages: 6,
-      timestamp: Date.now() - 86400000 * 1,
-      completed: false,
-    },
-  ];
+  return [];
 }
 
 export function getInitialUpdates(): ReleaseUpdate[] {
-  return [
-    {
-      id: "up-1",
-      sourceId: "mangahub",
-      externalSlug: "kurogane-rain-protocol",
-      mangaTitle: "Kurogane: Rain Protocol",
-      coverUrl: asset("images/cover-kurogane.png"),
-      chapterExternalId: "chapter-18",
-      chapterLabel: "Ch. 18",
-      chapterTitle: "Dawn Over the Spires",
-      timeText: "3 hours ago",
-      timestamp: Date.now() - 3600000 * 3,
-      isRead: false,
-    },
-    {
-      id: "up-2",
-      sourceId: "mangageko",
-      externalSlug: "magic-emperor-mg1",
-      mangaTitle: "Magic Emperor",
-      coverUrl: asset("images/cover-vermilion.png"),
-      chapterExternalId: "chapter-945",
-      chapterLabel: "Ch. 945",
-      chapterTitle: "Grand Strategy Unveiled",
-      timeText: "6 hours ago",
-      timestamp: Date.now() - 3600000 * 6,
-      isRead: false,
-    },
-    {
-      id: "up-3",
-      sourceId: "mangakatana",
-      externalSlug: "the-witch-and-the-mercenary.27439",
-      mangaTitle: "The Witch and the Mercenary",
-      coverUrl: asset("images/cover-kurogane.png"),
-      chapterExternalId: "chapter-30",
-      chapterLabel: "Ch. 30",
-      chapterTitle: "Uncharted Horizon",
-      timeText: "Yesterday",
-      timestamp: Date.now() - 86400000,
-      isRead: false,
-    },
-    {
-      id: "up-4",
-      sourceId: "mangahub",
-      externalSlug: "abyss-gate-sovereign",
-      mangaTitle: "Abyss Gate Sovereign",
-      coverUrl: asset("images/cover-abyss.png"),
-      chapterExternalId: "chapter-14",
-      chapterLabel: "Ch. 14",
-      chapterTitle: "The Sleeping Warden",
-      timeText: "2 days ago",
-      timestamp: Date.now() - 86400000 * 2,
-      isRead: false,
-    },
-    {
-      id: "up-5",
-      sourceId: "mangageko",
-      externalSlug: "healing-life-through-camping-in-another-world",
-      mangaTitle: "Healing Life Through Camping in Another World",
-      coverUrl: asset("images/cover-starlight.png"),
-      chapterExternalId: "chapter-124",
-      chapterLabel: "Ch. 124",
-      chapterTitle: "Sweet Berry Bread with Wood Elves",
-      timeText: "3 days ago",
-      timestamp: Date.now() - 86400000 * 3,
-      isRead: true,
-    },
-  ];
+  return [];
 }
 
 // Storage helpers
@@ -307,7 +90,7 @@ export class KomaStore {
       STORAGE_KEYS.CUSTOM_MANGA,
       []
     );
-    this.catalog = [...INITIAL_MANGA_CATALOG, ...customManga];
+    this.catalog = [...customManga];
   }
 
   public subscribe(listener: () => void): () => void {
@@ -747,10 +530,7 @@ export class KomaStore {
     if (!existing) {
       this.catalog.push(manga);
       const custom = this.catalog.filter(
-        (m) =>
-          !INITIAL_MANGA_CATALOG.some(
-            (i) => i.sourceId === m.sourceId && i.externalSlug === m.externalSlug
-          )
+        (m) => m.liveFetchMode !== "live"
       );
       saveToStorage(STORAGE_KEYS.CUSTOM_MANGA, custom);
       this.notify();
