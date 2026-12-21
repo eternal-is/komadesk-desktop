@@ -158,7 +158,7 @@ impl KomaDeskApp {
             library_tab: None,
             library_query: String::new(),
             detail: None,
-            detail_source: SourceId::MangaHub,
+            detail_source: SourceId::MangaDex,
             detail_slug: String::new(),
             detail_loading: false,
             detail_error: None,
@@ -498,7 +498,7 @@ impl KomaDeskApp {
         }
 
         let config = self.source_config(source);
-        let should_fetch = source != SourceId::MangaHub || !config.auth_token.trim().is_empty();
+        let should_fetch = true;
         if should_fetch {
             let _ = self.worker.jobs.send(Job::LoadDetail {
                 config,
@@ -551,16 +551,7 @@ impl KomaDeskApp {
         if cached_usable {
             pages = chapter.pages_cache.clone();
         }
-        let should_fetch = match source {
-            SourceId::MangaHub => self
-                .source_config(source)
-                .auth_token
-                .trim()
-                .is_empty()
-                .then_some(false)
-                .unwrap_or(true),
-            _ => true,
-        };
+        let should_fetch = true;
         let loading = pages.is_empty() && should_fetch;
         if current_page >= pages.len().max(1) {
             current_page = 0;
@@ -858,48 +849,76 @@ impl KomaDeskApp {
                     ui.label(RichText::new("WORKSPACE").size(10.0).color(DIM).strong());
                 }
                 let nav = [
-                    (View::Discover, "⌂", "Discover"),
-                    (View::Trending, "★", "Trending Charts"),
-                    (View::Library, "▤", "Library"),
-                    (View::Browse, "◎", "Browse Sources"),
-                    (View::Updates, "↻", "Updates"),
-                    (View::History, "◷", "History"),
-                    (View::Settings, "⚙", "Sources & Settings"),
+                    (View::Discover, "Discover"),
+                    (View::Trending, "Trending Charts"),
+                    (View::Library, "Library"),
+                    (View::Browse, "Browse Sources"),
+                    (View::Updates, "Updates"),
+                    (View::History, "History"),
+                    (View::Settings, "Sources & Settings"),
                 ];
-                for (view, icon, label) in nav {
+                for (view, label) in nav {
                     let selected = self.view == view;
-                    let text = if self.sidebar_collapsed {
-                        format!("{icon}")
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 36.0),
+                        Sense::click(),
+                    );
+                    let hovered = response.hovered();
+                    let bg = if selected {
+                        ELEVATED
+                    } else if hovered {
+                        Color32::from_rgb(24, 28, 35)
                     } else {
-                        format!("{icon}  {label}")
+                        Color32::TRANSPARENT
                     };
-                    let button =
-                        egui::Button::new(RichText::new(text).size(13.0).color(if selected {
-                            Color32::WHITE
-                        } else {
-                            MUTED
-                        }))
-                        .fill(if selected {
-                            ELEVATED
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .stroke(Stroke::NONE)
-                        .min_size(Vec2::new(ui.available_width(), 34.0));
-                    let response = ui.add(button);
-                    if selected && !self.sidebar_collapsed {
-                        let rect = response.rect;
+                    ui.painter().rect_filled(rect, Rounding::same(8), bg);
+                    if selected {
                         ui.painter().rect_filled(
                             Rect::from_min_max(
-                                Pos2::new(rect.left(), rect.top() + 7.0),
-                                Pos2::new(rect.left() + 3.0, rect.bottom() - 7.0),
+                                Pos2::new(rect.left() + 2.0, rect.top() + 8.0),
+                                Pos2::new(rect.left() + 5.0, rect.bottom() - 8.0),
                             ),
                             Rounding::same(2),
                             ACCENT,
                         );
                     }
+                    let icon_center = if self.sidebar_collapsed {
+                        rect.center()
+                    } else {
+                        Pos2::new(rect.left() + 22.0, rect.center().y)
+                    };
+                    let icon_color = if selected {
+                        ACCENT_HOVER
+                    } else if hovered {
+                        Color32::WHITE
+                    } else {
+                        MUTED
+                    };
+                    paint_nav_icon(ui.painter(), view, icon_center, icon_color);
+                    if !self.sidebar_collapsed {
+                        ui.painter().text(
+                            Pos2::new(rect.left() + 40.0, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            label,
+                            egui::FontId::proportional(13.0),
+                            if selected {
+                                Color32::WHITE
+                            } else if hovered {
+                                TEXT
+                            } else {
+                                MUTED
+                            },
+                        );
+                    }
                     if response.clicked() {
                         self.view = view;
+                        if view == View::Trending
+                            && self.trending_popular.is_empty()
+                            && self.trending_latest.is_empty()
+                            && !self.trending_loading
+                        {
+                            self.reload_trending();
+                        }
                         if view == View::Library || view == View::Updates {
                             self.refresh_library();
                         }
@@ -1010,7 +1029,7 @@ impl KomaDeskApp {
                     }
                     if ui
                         .button("Open URL")
-                        .on_hover_text("Paste a mangakatana.com, mgeko.cc or mangahub.io URL")
+                        .on_hover_text("Paste a mangadex.org, mangahere.cc, mangakatana.com, or mgeko.cc URL")
                         .clicked()
                     {
                         self.submit_search();
@@ -1504,7 +1523,7 @@ impl KomaDeskApp {
             section_header(
                 ui,
                 "Browse Catalog",
-                "Live MangaKatana & MangaGeko + indexed MangaHub",
+                "Live MangaDex, MangaHere, MangaKatana & MangaGeko",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Explore all →").clicked() {
@@ -1561,7 +1580,7 @@ impl KomaDeskApp {
             section_header(
                 ui,
                 "Trending & Popularity Charts",
-                "Live popular + latest rankings across MangaHub, MangaGeko & MangaKatana",
+                "Live popular + latest rankings across MangaDex, MangaHere, MangaKatana & MangaGeko",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("⟳ Refresh Live").clicked() {
@@ -1938,19 +1957,6 @@ impl KomaDeskApp {
                 }
             });
         }
-        if self
-            .browse_statuses
-            .iter()
-            .any(|s| s.source == SourceId::MangaHub && !s.live)
-        {
-            ui.label(
-                RichText::new(
-                    "ℹ MangaHub is serving its built-in indexed catalog. Add an x-mhub-access token in Settings for live GraphQL.",
-                )
-                .size(11.0)
-                .color(Color32::from_rgb(251, 191, 36)),
-            );
-        }
         ui.add_space(10.0);
         if self.browse_loading {
             ui.horizontal(|ui| {
@@ -1968,23 +1974,21 @@ impl KomaDeskApp {
         }
         let items = self.browse_items.clone();
         self.draw_manga_grid(ui, &items, "browse-grid");
-        if self.browse_source != Some(SourceId::MangaHub) {
-            ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(self.browse_page > 1, egui::Button::new("← Previous"))
-                    .clicked()
-                {
-                    self.browse_page = self.browse_page.saturating_sub(1).max(1);
-                    self.reload_browse();
-                }
-                ui.label(format!("Page {}", self.browse_page).as_str());
-                if ui.button("Next →").clicked() {
-                    self.browse_page += 1;
-                    self.reload_browse();
-                }
-            });
-        }
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.browse_page > 1, egui::Button::new("← Previous"))
+                .clicked()
+            {
+                self.browse_page = self.browse_page.saturating_sub(1).max(1);
+                self.reload_browse();
+            }
+            ui.label(format!("Page {}", self.browse_page).as_str());
+            if ui.button("Next →").clicked() {
+                self.browse_page += 1;
+                self.reload_browse();
+            }
+        });
     }
 
     fn draw_library(&mut self, ui: &mut egui::Ui) {
@@ -2298,7 +2302,7 @@ impl KomaDeskApp {
             let _ = self.worker.jobs.send(Job::Ping {
                 configs: self.source_configs.clone(),
             });
-            self.toast("Testing MangaHub, MangaGeko and MangaKatana…");
+            self.toast("Testing MangaDex, MangaHere, MangaKatana & MangaGeko…");
         }
         ui.add_space(12.0);
 
@@ -2377,20 +2381,11 @@ impl KomaDeskApp {
                                     .font(egui::TextStyle::Monospace),
                             );
                             ui.end_row();
-                            if config.id == SourceId::MangaHub {
-                                ui.label("GraphQL API URL");
+                            if config.id == SourceId::MangaDex {
+                                ui.label("API URL");
                                 ui.add(
                                     egui::TextEdit::singleline(&mut config.api_url)
                                         .desired_width(440.0)
-                                        .font(egui::TextStyle::Monospace),
-                                );
-                                ui.end_row();
-                                ui.label("x-mhub-access token");
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut config.auth_token)
-                                        .password(true)
-                                        .desired_width(440.0)
-                                        .hint_text("optional — needed for live GraphQL")
                                         .font(egui::TextStyle::Monospace),
                                 );
                                 ui.end_row();
@@ -3269,9 +3264,57 @@ fn setup_style(ctx: &Context) {
     style.visuals.widgets.active.bg_fill = Color32::from_rgb(54, 61, 74);
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    style.visuals.widgets.inactive.corner_radius = Rounding::same(8);
+    style.visuals.widgets.hovered.corner_radius = Rounding::same(8);
+    style.visuals.widgets.active.corner_radius = Rounding::same(8);
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(10.0, 6.0);
+    style.spacing.button_padding = Vec2::new(12.0, 7.0);
     ctx.set_style(style);
+}
+
+fn paint_nav_icon(painter: &egui::Painter, view: View, c: Pos2, color: Color32) {
+    let s = Stroke::new(1.6, color);
+    match view {
+        View::Discover => {
+            painter.circle_stroke(c, 6.5, s);
+            painter.line_segment([Pos2::new(c.x - 2.5, c.y + 2.5), Pos2::new(c.x + 2.5, c.y - 2.5)], s);
+            painter.circle_filled(Pos2::new(c.x + 2.0, c.y - 2.0), 1.4, color);
+        }
+        View::Trending => {
+            painter.rect_filled(Rect::from_min_max(Pos2::new(c.x - 6.0, c.y), Pos2::new(c.x - 3.0, c.y + 6.0)), Rounding::same(1), color);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(c.x - 1.5, c.y - 5.5), Pos2::new(c.x + 1.5, c.y + 6.0)), Rounding::same(1), color);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(c.x + 3.0, c.y - 2.5), Pos2::new(c.x + 6.0, c.y + 6.0)), Rounding::same(1), color);
+        }
+        View::Library => {
+            painter.rect_stroke(Rect::from_center_size(c, Vec2::new(11.0, 12.5)), Rounding::same(2), s, egui::StrokeKind::Inside);
+            painter.line_segment([Pos2::new(c.x - 2.5, c.y - 2.5), Pos2::new(c.x + 2.5, c.y - 2.5)], s);
+            painter.line_segment([Pos2::new(c.x - 2.5, c.y + 1.5), Pos2::new(c.x + 2.5, c.y + 1.5)], s);
+        }
+        View::Browse => {
+            let d = 3.2;
+            painter.rect_stroke(Rect::from_center_size(Pos2::new(c.x - d, c.y - d), Vec2::splat(4.5)), Rounding::same(1), s, egui::StrokeKind::Inside);
+            painter.rect_stroke(Rect::from_center_size(Pos2::new(c.x + d, c.y - d), Vec2::splat(4.5)), Rounding::same(1), s, egui::StrokeKind::Inside);
+            painter.rect_stroke(Rect::from_center_size(Pos2::new(c.x - d, c.y + d), Vec2::splat(4.5)), Rounding::same(1), s, egui::StrokeKind::Inside);
+            painter.rect_stroke(Rect::from_center_size(Pos2::new(c.x + d, c.y + d), Vec2::splat(4.5)), Rounding::same(1), s, egui::StrokeKind::Inside);
+        }
+        View::Updates => {
+            painter.circle_stroke(c, 5.5, s);
+            painter.line_segment([Pos2::new(c.x + 3.5, c.y - 4.5), Pos2::new(c.x + 6.5, c.y - 4.5)], s);
+            painter.line_segment([Pos2::new(c.x + 6.5, c.y - 4.5), Pos2::new(c.x + 6.5, c.y - 1.5)], s);
+        }
+        View::History => {
+            painter.circle_stroke(c, 6.2, s);
+            painter.line_segment([c, Pos2::new(c.x, c.y - 3.5)], s);
+            painter.line_segment([c, Pos2::new(c.x + 3.0, c.y + 1.5)], s);
+        }
+        View::Settings => {
+            for (dy, knob_x) in [(-4.0, -2.5), (0.0, 2.5), (4.0, -1.0)] {
+                painter.line_segment([Pos2::new(c.x - 6.0, c.y + dy), Pos2::new(c.x + 6.0, c.y + dy)], s);
+                painter.circle_filled(Pos2::new(c.x + knob_x, c.y + dy), 2.0, color);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn source_badge(ui: &mut egui::Ui, source: SourceId) {

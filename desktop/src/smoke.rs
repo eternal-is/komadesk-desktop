@@ -180,8 +180,8 @@ pub fn run() -> Result<()> {
     // 8. Embedded asset decode (works offline)
     worker.jobs.send(Job::LoadImage {
         url: "asset:kurogane".into(),
-        source: SourceId::MangaHub,
-        referer: "https://mangahub.io/".into(),
+        source: SourceId::MangaDex,
+        referer: "https://mangadex.org/".into(),
     })?;
     let (aw, ah) = wait_image(&worker, "asset:kurogane")?;
     println!("Embedded MangaHub cover decode: {aw}x{ah} px");

@@ -2,82 +2,92 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SourceId {
-    MangaHub,
-    MangaGeko,
+    MangaDex,
+    MangaHere,
     MangaKatana,
+    MangaGeko,
 }
 
 impl SourceId {
-    pub fn all() -> [SourceId; 3] {
+    pub fn all() -> [SourceId; 4] {
         [
-            SourceId::MangaHub,
-            SourceId::MangaGeko,
+            SourceId::MangaDex,
+            SourceId::MangaHere,
             SourceId::MangaKatana,
+            SourceId::MangaGeko,
         ]
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "mangahub",
-            SourceId::MangaGeko => "mangageko",
+            SourceId::MangaDex => "mangadex",
+            SourceId::MangaHere => "mangahere",
             SourceId::MangaKatana => "mangakatana",
+            SourceId::MangaGeko => "mangageko",
         }
     }
 
     pub fn from_str(value: &str) -> Option<Self> {
         match value.to_ascii_lowercase().as_str() {
-            "mangahub" => Some(SourceId::MangaHub),
-            "mangageko" => Some(SourceId::MangaGeko),
+            "mangadex" => Some(SourceId::MangaDex),
+            "mangahere" => Some(SourceId::MangaHere),
             "mangakatana" | "mangakakatana" => Some(SourceId::MangaKatana),
+            "mangageko" => Some(SourceId::MangaGeko),
             _ => None,
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "MangaHub",
-            SourceId::MangaGeko => "MangaGeko",
+            SourceId::MangaDex => "MangaDex",
+            SourceId::MangaHere => "MangaHere",
             SourceId::MangaKatana => "MangaKatana",
+            SourceId::MangaGeko => "MangaGeko",
         }
     }
 
     pub fn badge(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "MH",
-            SourceId::MangaGeko => "MG",
+            SourceId::MangaDex => "MD",
+            SourceId::MangaHere => "MH",
             SourceId::MangaKatana => "MK",
+            SourceId::MangaGeko => "MG",
         }
     }
 
     pub fn alias(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "mangahub.io",
-            SourceId::MangaGeko => "mgeko.cc",
+            SourceId::MangaDex => "api.mangadex.org",
+            SourceId::MangaHere => "mangahere.cc",
             SourceId::MangaKatana => "mangakatana.com",
+            SourceId::MangaGeko => "mgeko.cc",
         }
     }
 
     pub fn base_url(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "https://mangahub.io",
-            SourceId::MangaGeko => "https://www.mgeko.cc",
+            SourceId::MangaDex => "https://mangadex.org",
+            SourceId::MangaHere => "https://www.mangahere.cc",
             SourceId::MangaKatana => "https://mangakatana.com",
+            SourceId::MangaGeko => "https://www.mgeko.cc",
         }
     }
 
     pub fn referer(self) -> &'static str {
         match self {
-            SourceId::MangaHub => "https://mangahub.io/",
-            SourceId::MangaGeko => "https://www.mgeko.cc/",
+            SourceId::MangaDex => "https://mangadex.org/",
+            SourceId::MangaHere => "https://www.mangahere.cc/",
             SourceId::MangaKatana => "https://mangakatana.com/",
+            SourceId::MangaGeko => "https://www.mgeko.cc/",
         }
     }
 
     pub fn accent_rgb(self) -> [u8; 3] {
         match self {
-            SourceId::MangaHub => [255, 87, 34],
-            SourceId::MangaGeko => [34, 197, 94],
+            SourceId::MangaDex => [255, 103, 64],
+            SourceId::MangaHere => [236, 72, 153],
             SourceId::MangaKatana => [56, 189, 248],
+            SourceId::MangaGeko => [34, 197, 94],
         }
     }
 }
@@ -387,19 +397,15 @@ impl SourceConfig {
             id,
             name: id.name().to_string(),
             base_url: id.base_url().to_string(),
-            api_url: if id == SourceId::MangaHub {
-                "https://api.mghcdn.com/graphql".to_string()
+            api_url: if id == SourceId::MangaDex {
+                "https://api.mangadex.org".to_string()
             } else {
                 String::new()
             },
             referer_url: id.referer().to_string(),
             auth_token: String::new(),
             enabled: true,
-            status: if id == SourceId::MangaHub {
-                "cached".to_string()
-            } else {
-                "online".to_string()
-            },
+            status: "online".to_string(),
             status_note: String::new(),
             latency_ms: 0,
         }

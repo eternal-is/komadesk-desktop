@@ -189,10 +189,10 @@ impl Database {
             [],
         )?;
 
-        // Remove any previously seeded hardcoded showcase entries so Trending/Discover
-        // only ever display live-fetched or user-saved manga.
+        // Remove any previously seeded hardcoded showcase entries or non-working MangaHub source
+        let _ = self.conn.execute("DELETE FROM sources WHERE id = 'mangahub'", []);
         let _ = self.conn.execute(
-            "DELETE FROM manga WHERE is_showcase = 1 AND in_library = 0",
+            "DELETE FROM manga WHERE (is_showcase = 1 OR source = 'mangahub') AND in_library = 0",
             [],
         );
         Ok(())
@@ -878,9 +878,10 @@ impl Database {
         };
         let mut configs: Vec<_> = rows.filter_map(|r| r.ok()).collect();
         configs.sort_by_key(|c| match c.id {
-            SourceId::MangaHub => 0,
-            SourceId::MangaGeko => 1,
+            SourceId::MangaDex => 0,
+            SourceId::MangaHere => 1,
             SourceId::MangaKatana => 2,
+            SourceId::MangaGeko => 3,
         });
         configs
     }
@@ -1223,7 +1224,7 @@ fn make_showcase(
     SeedManga {
         summary: MangaSummary {
             id: 0,
-            source: SourceId::MangaHub,
+            source: SourceId::MangaDex,
             slug: slug.into(),
             source_url: format!("https://mangahub.io/manga/{slug}"),
             title: title.into(),
