@@ -44,25 +44,23 @@ const NAV_ITEMS = [
 export function KomaLogo({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 min-w-0 select-none group cursor-pointer">
-      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FF5722] shadow-lg shadow-[#FF5722]/25 transition-transform group-hover:scale-[1.04]">
-        {/* Geometric manga koma-panel + katana slash mark */}
+      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0B0D10] border border-[#262B34] shadow-lg shadow-[#FF5722]/20 transition-transform group-hover:scale-[1.04]">
+        {/* Orange double-comma (,,) brand mark */}
         <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          viewBox="0 0 64 64"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
         >
-          <rect x="3" y="3" width="7.5" height="9" rx="1.2" fill="#0B0D10" />
-          <rect x="13" y="3" width="8" height="5.5" rx="1.2" fill="#0B0D10" />
-          <rect x="3" y="14.5" width="7.5" height="6.5" rx="1.2" fill="#0B0D10" />
-          <path d="M13 11L21 11V21H13V11Z" fill="#0B0D10" />
           <path
-            d="M10.5 21L21.5 2.5"
-            stroke="#FFFFFF"
-            strokeWidth="2.1"
-            strokeLinecap="round"
+            d="M22.5 17C17.8 17 14 20.8 14 25.5C14 29.8 17.2 33.4 21.4 33.9C21.1 38.2 18.6 42.1 14.8 44.8C13.9 45.4 14.5 46.8 15.6 46.4C23.5 43.4 28.5 36.1 28.5 26.2C28.5 20.6 26.1 17 22.5 17Z"
+            fill="#FF5722"
+          />
+          <path
+            d="M42.5 17C37.8 17 34 20.8 34 25.5C34 29.8 37.2 33.4 41.4 33.9C41.1 38.2 38.6 42.1 34.8 44.8C33.9 45.4 34.5 46.8 35.6 46.4C43.5 43.4 48.5 36.1 48.5 26.2C48.5 20.6 46.1 17 42.5 17Z"
+            fill="#FF5722"
           />
         </svg>
       </div>

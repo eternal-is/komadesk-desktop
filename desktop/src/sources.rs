@@ -357,8 +357,45 @@ async fn mangakatana_detail(
     }
     let alt_titles = first_text(&document, ".alt_name");
     let authors = all_text(&document, ".authors a, .author");
-    let genres = all_text(&document, ".meta .genres a, .genres a");
-    let status_raw = first_text(&document, ".meta .status, .value.status").to_ascii_lowercase();
+
+    // Genres MUST come from the meta row labelled "Genres:". An unscoped
+    // `.genres a` selector also matches MangaKatana's site-wide genre nav
+    // and pollutes every series with unrelated tags.
+    let mut genres: Vec<String> = Vec::new();
+    let row_meta_sel = Selector::parse(".meta li.d-row-small, li.d-row-small").unwrap();
+    let label_meta_sel = Selector::parse(".d-cell-small.label").unwrap();
+    let value_meta_sel = Selector::parse(".d-cell-small.value").unwrap();
+    let value_a_sel = Selector::parse(".d-cell-small.value a").unwrap();
+    let mut meta_status = String::new();
+    for row in document.select(&row_meta_sel) {
+        let label = row
+            .select(&label_meta_sel)
+            .next()
+            .map(|e| clean_text(&e.text().collect::<String>()))
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if label.contains("genre") {
+            for g in row.select(&value_a_sel) {
+                let t = clean_text(&g.text().collect::<String>());
+                if !t.is_empty() && !genres.contains(&t) {
+                    genres.push(t);
+                }
+            }
+        } else if label.starts_with("status") && meta_status.is_empty() {
+            if let Some(v) = row.select(&value_meta_sel).next() {
+                meta_status = clean_text(&v.text().collect::<String>());
+            }
+        }
+    }
+    if genres.is_empty() {
+        genres = all_text(&document, ".meta .genres a");
+    }
+
+    let status_raw = {
+        let s = first_text(&document, ".meta .status, .value.status");
+        if s.is_empty() { meta_status } else { s }
+    }
+    .to_ascii_lowercase();
     let status = if status_raw.contains("complete") {
         "Completed"
     } else if status_raw.contains("hiatus") {
@@ -658,6 +695,20 @@ fn parse_mangageko_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
             unread_count: 0,
             is_live: true,
         });
+    }
+
+    // Prefer entries with parsed chapter numbers first when scraping the jumbo feed
+    let with_ch: Vec<_> = items
+        .iter()
+        .filter(|i| i.latest_chapter_num > 0.0)
+        .cloned()
+        .collect();
+    if with_ch.len() >= 12 {
+        let without: Vec<_> = items
+            .into_iter()
+            .filter(|i| i.latest_chapter_num == 0.0)
+            .collect();
+        return with_ch.into_iter().chain(without).collect();
     }
     items
 }

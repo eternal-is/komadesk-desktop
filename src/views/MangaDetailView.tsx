@@ -27,6 +27,7 @@ import {
   STATUS_LABELS,
 } from "../lib/types";
 import { komaStore } from "../lib/storage";
+import { computeSuggestions } from "../lib/suggest";
 import { useToast } from "../components/ToastProvider";
 
 interface MangaDetailViewProps {
@@ -52,54 +53,25 @@ export function MangaDetailView({
   const manga = komaStore.getManga(sourceId, slug);
   const libraryEntry = komaStore.getLibraryEntry(sourceId, slug);
   const allCatalog = komaStore.getCatalog();
+  const library = komaStore.getLibrary();
 
-  // Recommendations with match percentage & shared genres
+  // Recommendations powered by test_build_2-style multi-signal scoring (genres, author, keywords)
   const recommendations = useMemo(() => {
     if (!manga) return [];
-    const currentGenres = new Set(manga.genres.map((g) => g.toLowerCase()));
+    return computeSuggestions(allCatalog, library, manga, 6).map((s) => {
+      const pct = Math.min(99, Math.max(76, Math.round(75 + Math.min(s.score, 16) * 1.5)));
+      return {
+        item: s.manga,
+        score: s.score,
+        shared: s.matchedGenres,
+        matchPct: pct,
+      };
+    });
+  }, [allCatalog, library, manga]);
 
-    const scored = allCatalog
-      .filter((m) => !(m.sourceId === sourceId && m.externalSlug === slug))
-      .map((item) => {
-        let score = 0;
-        const shared: string[] = [];
-        item.genres.forEach((g) => {
-          if (currentGenres.has(g.toLowerCase())) {
-            score += 3;
-            shared.push(g);
-          }
-        });
-        if (item.sourceId === sourceId) score += 1;
-        if (item.format === manga.format) score += 2;
-        if (item.isPopularToday || item.isPopularMonth) score += 1;
-
-        // Base match percentage from 75% to 99%
-        const maxScore = 15;
-        const pct = Math.min(99, Math.max(76, Math.round(75 + (score / maxScore) * 24)));
-
-        return { item, score, shared, matchPct: pct };
-      })
-      .sort((a, b) => b.score - a.score);
-
-    return scored.slice(0, 6);
-  }, [allCatalog, manga, sourceId, slug]);
-
-  if (!manga) {
-    return (
-      <div className="p-8 text-center space-y-4 max-w-lg mx-auto">
-        <p className="text-slate-400">Manga not found or loading...</p>
-        <button
-          onClick={onBack}
-          className="px-4 py-2 rounded-xl bg-[#1b1f27] text-white text-xs font-semibold"
-        >
-          Return Back
-        </button>
-      </div>
-    );
-  }
-
-  // Filter and sort chapters
+  // Filter and sort chapters (must be called unconditionally before early return)
   const filteredChapters = useMemo(() => {
+    if (!manga) return [];
     let list = [...manga.chapters];
     if (chapterQuery.trim()) {
       const q = chapterQuery.toLowerCase();
@@ -117,7 +89,21 @@ export function MangaDetailView({
         : b.chapterNumber - a.chapterNumber
     );
     return list;
-  }, [manga.chapters, chapterQuery, sortAsc]);
+  }, [manga, chapterQuery, sortAsc]);
+
+  if (!manga) {
+    return (
+      <div className="p-8 text-center space-y-4 max-w-lg mx-auto">
+        <p className="text-slate-400">Manga not found or loading...</p>
+        <button
+          onClick={onBack}
+          className="px-4 py-2 rounded-xl bg-[#1b1f27] text-white text-xs font-semibold"
+        >
+          Return Back
+        </button>
+      </div>
+    );
+  }
 
   const readChaptersCount = manga.chapters.filter((c) => c.isRead).length;
 

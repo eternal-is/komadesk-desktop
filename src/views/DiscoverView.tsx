@@ -100,7 +100,7 @@ export function DiscoverView({
       if (popularTab === "popular_today" && !m.isPopularToday) return false;
       if (popularTab === "trending_month" && !m.isPopularMonth) return false;
       if (popularTab === "staff_picks" && !m.isStaffPick) return false;
-      if (popularTab === "new_drops" && !m.isNewRelease && m.year !== 2025) return false;
+      if (popularTab === "new_drops" && !m.isNewRelease && (m.year ?? 0) < 2025) return false;
 
       // Source filter
       const sourceMatch =
@@ -117,17 +117,23 @@ export function DiscoverView({
 
   // Popular Today top row
   const popularTodayList = useMemo(() => {
-    return catalog
+    const withViews = catalog
       .filter((m) => m.viewsToday && m.viewsToday > 25000)
-      .sort((a, b) => (b.viewsToday || 0) - (a.viewsToday || 0))
+      .sort((a, b) => (b.viewsToday || 0) - (a.viewsToday || 0));
+    if (withViews.length >= 6) return withViews.slice(0, 6);
+    return [...catalog]
+      .sort((a, b) => (b.viewsToday || b.rating * 10000) - (a.viewsToday || a.rating * 10000))
       .slice(0, 6);
   }, [catalog]);
 
   // Trending This Month top row
   const trendingMonthList = useMemo(() => {
-    return catalog
+    const withViews = catalog
       .filter((m) => m.viewsMonth && m.viewsMonth > 250000)
-      .sort((a, b) => (b.viewsMonth || 0) - (a.viewsMonth || 0))
+      .sort((a, b) => (b.viewsMonth || 0) - (a.viewsMonth || 0));
+    if (withViews.length >= 6) return withViews.slice(0, 6);
+    return [...catalog]
+      .sort((a, b) => (b.viewsMonth || b.rating * 100000) - (a.viewsMonth || a.rating * 100000))
       .slice(0, 6);
   }, [catalog]);
 

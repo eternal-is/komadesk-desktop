@@ -13,6 +13,7 @@ use crate::models::{
     ReaderSettings, ReadingDirection, ReadingMode, ReadingStatus, SourceConfig, SourceFeedStatus,
     SourceId,
 };
+use crate::suggest::{self, TrendingTimeframe};
 use crate::worker::{self, Event, Job, WorkerHandle};
 
 const BG: Color32 = Color32::from_rgb(11, 13, 16);
@@ -29,6 +30,7 @@ const ACCENT_HOVER: Color32 = Color32::from_rgb(255, 110, 64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Discover,
+    Trending,
     Library,
     Browse,
     Updates,
@@ -66,7 +68,11 @@ pub struct KomaDeskApp {
     db: Database,
     worker: WorkerHandle,
     view: View,
+    previous_view: View,
     sidebar_collapsed: bool,
+    trending_timeframe: TrendingTimeframe,
+    trending_source: Option<SourceId>,
+    brand_icon: Option<TextureHandle>,
     source_configs: Vec<SourceConfig>,
     settings: ReaderSettings,
 
@@ -123,7 +129,11 @@ impl KomaDeskApp {
             db,
             worker,
             view: View::Discover,
+            previous_view: View::Discover,
             sidebar_collapsed: false,
+            trending_timeframe: TrendingTimeframe::Today,
+            trending_source: None,
+            brand_icon: load_brand_texture(&cc.egui_ctx),
             source_configs,
             settings,
             search_input: String::new(),
@@ -419,6 +429,9 @@ impl KomaDeskApp {
     }
 
     fn open_detail_key(&mut self, source: SourceId, slug: &str, summary: Option<MangaSummary>) {
+        if self.view != View::Detail && self.view != View::Reader {
+            self.previous_view = self.view;
+        }
         self.view = View::Detail;
         self.detail_source = source;
         self.detail_slug = slug.to_string();
@@ -748,6 +761,7 @@ impl eframe::App for KomaDeskApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.view {
                         View::Discover => self.draw_discover(ui),
+                        View::Trending => self.draw_trending(ui),
                         View::Library => self.draw_library(ui),
                         View::Browse => self.draw_browse(ui),
                         View::Updates => self.draw_updates(ui),
@@ -778,14 +792,23 @@ impl KomaDeskApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
-                    ui.painter().rect_filled(rect, Rounding::same(8), ACCENT);
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        "K",
-                        egui::FontId::proportional(20.0),
-                        Color32::from_rgb(11, 13, 16),
-                    );
+                    if let Some(tex) = &self.brand_icon {
+                        ui.painter().image(
+                            tex.id(),
+                            rect,
+                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        ui.painter().rect_filled(rect, Rounding::same(8), Color32::from_rgb(11, 13, 16));
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            ",,",
+                            egui::FontId::proportional(20.0),
+                            ACCENT,
+                        );
+                    }
                     if !self.sidebar_collapsed {
                         ui.label(
                             RichText::new("KomaDesk")
@@ -802,6 +825,7 @@ impl KomaDeskApp {
                 }
                 let nav = [
                     (View::Discover, "⌂", "Discover"),
+                    (View::Trending, "★", "Trending Charts"),
                     (View::Library, "▤", "Library"),
                     (View::Browse, "◎", "Browse Sources"),
                     (View::Updates, "↻", "Updates"),
@@ -1397,6 +1421,124 @@ impl KomaDeskApp {
             let items = self.browse_items.clone();
             self.draw_manga_grid(ui, &items, "discover-grid");
         }
+
+        // Personalized "Suggested For You" section (genre, author & synopsis scoring)
+        let mut pool = self.browse_items.clone();
+        pool.extend(self.db.cached_all_summaries(160));
+        let suggestions = suggest::compute_suggestions(&pool, &self.library_entries, None, 6);
+        if !suggestions.is_empty() {
+            ui.add_space(22.0);
+            section_header(
+                ui,
+                "Suggested For You",
+                "Personalized picks scored from your library's genres, authors & themes",
+            );
+            ui.horizontal_wrapped(|ui| {
+                for s in &suggestions {
+                    ui.vertical(|ui| {
+                        self.draw_manga_card(ui, &s.manga, 176.0);
+                        ui.label(
+                            RichText::new(&s.reason)
+                                .size(10.5)
+                                .color(ACCENT_HOVER),
+                        );
+                    });
+                }
+            });
+        }
+    }
+
+    fn draw_trending(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            section_header(
+                ui,
+                "Trending & Popularity Charts",
+                "Ranked across MangaHub, MangaGeko & MangaKatana",
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("⟳ Refresh").clicked() {
+                    self.reload_browse();
+                }
+            });
+        });
+        ui.add_space(8.0);
+
+        ui.horizontal_wrapped(|ui| {
+            for tf in TrendingTimeframe::all() {
+                let active = self.trending_timeframe == tf;
+                let btn = egui::Button::new(
+                    RichText::new(tf.label())
+                        .size(12.0)
+                        .color(if active { Color32::WHITE } else { MUTED }),
+                )
+                .fill(if active { ACCENT } else { SURFACE })
+                .stroke(Stroke::new(1.0_f32, BORDER));
+                if ui.add(btn).clicked() {
+                    self.trending_timeframe = tf;
+                }
+            }
+            ui.separator();
+            let all_active = self.trending_source.is_none();
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("All Sources").size(12.0))
+                        .fill(if all_active { ELEVATED } else { SURFACE }),
+                )
+                .clicked()
+            {
+                self.trending_source = None;
+            }
+            for src in SourceId::all() {
+                let active = self.trending_source == Some(src);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(src.name()).size(12.0))
+                            .fill(if active { ELEVATED } else { SURFACE }),
+                    )
+                    .clicked()
+                {
+                    self.trending_source = Some(src);
+                }
+            }
+        });
+        ui.add_space(14.0);
+
+        let mut pool = self.browse_items.clone();
+        pool.extend(self.db.cached_all_summaries(200));
+        let ranked = suggest::rank_trending(&pool, self.trending_timeframe, self.trending_source);
+
+        if ranked.is_empty() {
+            empty_state(
+                ui,
+                "No trending titles yet",
+                "Press Refresh or browse sources to populate live rankings.",
+            );
+            return;
+        }
+
+        ui.horizontal_wrapped(|ui| {
+            for entry in ranked.iter().take(24) {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        let rank_color = match entry.rank {
+                            1 => Color32::from_rgb(251, 191, 36),
+                            2 => Color32::from_rgb(203, 213, 225),
+                            3 => Color32::from_rgb(251, 146, 60),
+                            _ => DIM,
+                        };
+                        ui.label(
+                            RichText::new(format!("#{}", entry.rank))
+                                .size(12.0)
+                                .strong()
+                                .monospace()
+                                .color(rank_color),
+                        );
+                        ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
+                    });
+                    self.draw_manga_card(ui, &entry.manga, 176.0);
+                });
+            }
+        });
     }
 
     fn draw_progress_card(&mut self, ui: &mut egui::Ui, entry: &ProgressEntry) {
@@ -2095,7 +2237,7 @@ impl KomaDeskApp {
     fn draw_detail(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.button("← Back").clicked() {
-                self.view = View::Browse;
+                self.view = self.previous_view;
             }
             if let Some(detail) = &self.detail {
                 ui.label(
@@ -2440,6 +2582,30 @@ impl KomaDeskApp {
         }
         if total == 0 {
             empty_state(ui, "No chapters found", "Try Refresh Chapters.");
+        }
+
+        let mut pool = self.browse_items.clone();
+        pool.extend(self.db.cached_all_summaries(160));
+        let similar = suggest::compute_suggestions(&pool, &self.library_entries, Some(&detail), 6);
+        if !similar.is_empty() {
+            ui.add_space(22.0);
+            section_header(
+                ui,
+                "Similar Series",
+                "Recommendations matched by genres, author & synopsis",
+            );
+            ui.horizontal_wrapped(|ui| {
+                for s in &similar {
+                    ui.vertical(|ui| {
+                        self.draw_manga_card(ui, &s.manga, 168.0);
+                        ui.label(
+                            RichText::new(&s.reason)
+                                .size(10.5)
+                                .color(ACCENT_HOVER),
+                        );
+                    });
+                }
+            });
         }
     }
 
@@ -3088,4 +3254,12 @@ fn draw_reader_settings_controls(ui: &mut egui::Ui, settings: &mut ReaderSetting
             ui.checkbox(&mut settings.show_page_badge, "Enabled");
             ui.end_row();
         });
+}
+
+fn load_brand_texture(ctx: &Context) -> Option<TextureHandle> {
+    let bytes = include_bytes!("../assets/icon.png");
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    Some(ctx.load_texture("brand-koma-icon", color_image, TextureOptions::LINEAR))
 }

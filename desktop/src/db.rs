@@ -327,6 +327,20 @@ impl Database {
             .collect()
     }
 
+    pub fn cached_all_summaries(&self, limit: usize) -> Vec<MangaSummary> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT * FROM manga ORDER BY is_showcase DESC, rating DESC, updated_at DESC LIMIT ?1",
+        ) {
+            Ok(stmt) => stmt,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![limit as i64], row_to_summary) {
+            Ok(rows) => rows,
+            Err(_) => return Vec::new(),
+        };
+        rows.filter_map(|r| r.ok()).collect()
+    }
+
     pub fn all_library_entries(&self) -> Vec<LibraryEntry> {
         let mut stmt = match self.conn.prepare(
             "SELECT * FROM manga WHERE in_library=1 ORDER BY favorite DESC, updated_at DESC",
