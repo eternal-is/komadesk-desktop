@@ -29,11 +29,12 @@ export function TrendingView({ onSelectManga, onReadChapter }: TrendingViewProps
   const [selectedSource, setSelectedSource] = useState<SourceId | "all">("all");
   const [selectedFormat, setSelectedFormat] = useState<string>("all");
 
-  const catalog = komaStore.getCatalog();
+  const [catalog, setCatalog] = useState(komaStore.getCatalog());
   const [library, setLibrary] = useState(komaStore.getLibrary());
 
   useEffect(() => {
     return komaStore.subscribe(() => {
+      setCatalog([...komaStore.getCatalog()]);
       setLibrary([...komaStore.getLibrary()]);
     });
   }, []);

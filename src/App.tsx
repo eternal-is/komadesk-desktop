@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { komaStore } from "./lib/storage";
 import { AppShell } from "./components/AppShell";
 import { ToastProvider } from "./components/ToastProvider";
 import { DiscoverView } from "./views/DiscoverView";
@@ -19,6 +20,10 @@ export default function App() {
     "kurogane-rain-protocol"
   );
   const [selectedChapterId, setSelectedChapterId] = useState<string>("chapter-1");
+
+  useEffect(() => {
+    void komaStore.syncLiveCatalog();
+  }, []);
 
   // Allow URL hash navigation if user visits #/library, #/read/..., etc.
   useEffect(() => {

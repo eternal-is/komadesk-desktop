@@ -11,6 +11,7 @@
   DEFAULT_READER_SETTINGS,
 } from "./types";
 import { INITIAL_MANGA_CATALOG, INITIAL_SOURCES } from "./data";
+import { fetchLiveCatalog } from "./anilist";
 
 const STORAGE_KEYS = {
   LIBRARY: "komadesk_library_v1",
@@ -281,6 +282,8 @@ export class KomaStore {
   private updates: ReleaseUpdate[] = [];
   private catalog: NormalizedMangaDetail[] = [];
   private listeners = new Set<() => void>();
+  private liveSynced = false;
+  private liveSyncPromise: Promise<NormalizedMangaDetail[]> | null = null;
 
   private constructor() {
     this.init();
@@ -319,6 +322,150 @@ export class KomaStore {
   // Getters
   public getCatalog(): NormalizedMangaDetail[] {
     return this.catalog;
+  }
+
+  public isLiveSynced(): boolean {
+    return this.liveSynced;
+  }
+
+  public mergeCatalogItems(items: NormalizedMangaDetail[]): void {
+    let changed = false;
+    for (const item of items) {
+      const idx = this.catalog.findIndex(
+        (m) => m.sourceId === item.sourceId && m.externalSlug === item.externalSlug
+      );
+      if (idx === -1) {
+        this.catalog.unshift(item);
+        changed = true;
+      } else {
+        // Preserve any locally imported chapter pages
+        const existingChapters = this.catalog[idx].chapters;
+        const importedChapters = existingChapters.filter((c) => c.pages && c.pages.length > 0);
+        if (importedChapters.length > 0) {
+          item.chapters = [
+            ...importedChapters,
+            ...item.chapters.filter(
+              (c) => !importedChapters.some((ic) => ic.externalId === c.externalId)
+            ),
+          ];
+        }
+        this.catalog[idx] = item;
+        changed = true;
+      }
+    }
+    if (changed) this.notify();
+  }
+
+  public async syncLiveCatalog(force = false): Promise<NormalizedMangaDetail[]> {
+    if (this.liveSynced && !force) return this.catalog;
+    if (this.liveSyncPromise && !force) return this.liveSyncPromise;
+
+    this.liveSyncPromise = (async () => {
+      try {
+        const liveItems = await fetchLiveCatalog();
+        if (liveItems.length > 0) {
+          this.mergeCatalogItems(liveItems);
+          this.liveSynced = true;
+        }
+      } catch (e) {
+        console.warn("Live AniList catalog sync failed, using fallback catalog:", e);
+      } finally {
+        this.liveSyncPromise = null;
+      }
+      return this.catalog;
+    })();
+
+    return this.liveSyncPromise;
+  }
+
+  public importLocalChapter(
+    parsed: { title: string; pages: string[]; coverUrl: string },
+    target?: { sourceId: SourceId; externalSlug: string }
+  ): { sourceId: SourceId; externalSlug: string; chapterId: string } {
+    const chapterId = `local-${Date.now()}`;
+
+    if (target) {
+      const manga = this.getManga(target.sourceId, target.externalSlug);
+      if (manga) {
+        const nextNum =
+          manga.chapters.reduce((max, c) => Math.max(max, c.chapterNumber), 0) + 1;
+        const newCh = {
+          externalId: chapterId,
+          sourceUrl: manga.sourceUrl,
+          chapterNumber: nextNum,
+          chapterLabel: `Ch. ${nextNum}`,
+          title: parsed.title,
+          scanlator: "Local CBZ / Images",
+          publishedText: "Just imported",
+          pageCount: parsed.pages.length,
+          pages: parsed.pages,
+          isRead: false,
+          completed: false,
+        };
+        manga.chapters.unshift(newCh);
+        manga.latestChapterText = newCh.chapterLabel;
+        manga.latestChapterNum = nextNum;
+        this.notify();
+        return {
+          sourceId: manga.sourceId,
+          externalSlug: manga.externalSlug,
+          chapterId,
+        };
+      }
+    }
+
+    const slug =
+      "local-" +
+      parsed.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 40) +
+      "-" +
+      (Date.now() % 10000);
+
+    const newManga: NormalizedMangaDetail = {
+      sourceId: "mangahub",
+      externalSlug: slug,
+      sourceUrl: "",
+      title: parsed.title,
+      altTitles: "Local Archive",
+      coverUrl: parsed.coverUrl,
+      fallbackCover: asset("images/cover-kurogane.png"),
+      author: "Local File",
+      artist: "Local File",
+      status: "Ongoing",
+      format: "Manga",
+      genres: ["Local", "CBZ"],
+      rating: 9.0,
+      year: new Date().getFullYear(),
+      liveFetchMode: "cached",
+      latestChapterText: "Ch. 1",
+      latestChapterNum: 1,
+      description: `Imported locally (${parsed.pages.length} pages).`,
+      updatedText: "Just now",
+      isLive: false,
+      chapters: [
+        {
+          externalId: chapterId,
+          sourceUrl: "",
+          chapterNumber: 1,
+          chapterLabel: "Ch. 1",
+          title: parsed.title,
+          scanlator: "Local CBZ / Images",
+          publishedText: "Just imported",
+          pageCount: parsed.pages.length,
+          pages: parsed.pages,
+          isRead: false,
+          completed: false,
+        },
+      ],
+    };
+
+    this.catalog.unshift(newManga);
+    this.addToLibrary(newManga, "reading", "Local");
+    this.notify();
+    return { sourceId: newManga.sourceId, externalSlug: slug, chapterId };
   }
 
   public getManga(sourceId: SourceId, slug: string): NormalizedMangaDetail | null {

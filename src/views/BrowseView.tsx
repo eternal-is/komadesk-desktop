@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Globe,
   Search,
@@ -10,6 +10,7 @@ import { MangaCard } from "../components/MangaCard";
 import { SourceBadge } from "../components/SourceBadge";
 import { SOURCE_META, type SourceId } from "../lib/types";
 import { komaStore } from "../lib/storage";
+import { searchLiveManga } from "../lib/anilist";
 import { useToast } from "../components/ToastProvider";
 
 interface BrowseViewProps {
@@ -25,9 +26,43 @@ export function BrowseView({ onSelectManga, onReadChapter }: BrowseViewProps) {
   const [selectedGenre, setSelectedGenre] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"viewsToday" | "viewsMonth" | "rating" | "title">("viewsToday");
 
-  const catalog = komaStore.getCatalog();
+  const [catalog, setCatalog] = useState(komaStore.getCatalog());
   const sources = komaStore.getSources();
-  const library = komaStore.getLibrary();
+  const [library, setLibrary] = useState(komaStore.getLibrary());
+  const [isSearching, setIsSearching] = useState(false);
+
+  useEffect(() => {
+    return komaStore.subscribe(() => {
+      setCatalog([...komaStore.getCatalog()]);
+      setLibrary([...komaStore.getLibrary()]);
+    });
+  }, []);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    let cancelled = false;
+    setIsSearching(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const results = await searchLiveManga({
+          search: q,
+          genre: selectedGenre !== "all" ? selectedGenre : undefined,
+        });
+        if (!cancelled && results.length > 0) {
+          komaStore.mergeCatalogItems(results);
+        }
+      } catch {
+        // fallback to local filter silently
+      } finally {
+        if (!cancelled) setIsSearching(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [searchQuery, selectedGenre]);
 
   const activeSourceMeta =
     selectedSource !== "all" ? SOURCE_META[selectedSource] : null;
@@ -202,9 +237,14 @@ export function BrowseView({ onSelectManga, onReadChapter }: BrowseViewProps) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search titles, authors, genres..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#14171c] border border-[#22262e] text-xs sm:text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-[#FF5722]"
+            placeholder="Search live manga catalog (AniList), authors, genres..."
+            className="w-full pl-9 pr-20 py-2 rounded-xl bg-[#14171c] border border-[#22262e] text-xs sm:text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-[#FF5722]"
           />
+          {isSearching && (
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-[#FF5722]">
+              Live...
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

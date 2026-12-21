@@ -16,6 +16,7 @@ import { SourceBadge } from "./SourceBadge";
 import { asset } from "../lib/types";
 import { parseDirectMangaUrl, type SourceId } from "../lib/types";
 import { komaStore } from "../lib/storage";
+import { searchLiveManga } from "../lib/anilist";
 import { useToast } from "./ToastProvider";
 
 interface CommandPaletteProps {
@@ -38,7 +39,33 @@ export function CommandPalette({
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const catalog = useMemo(() => komaStore.getCatalog(), []);
+  const [catalog, setCatalog] = useState(() => komaStore.getCatalog());
+
+  useEffect(() => {
+    return komaStore.subscribe(() => {
+      setCatalog([...komaStore.getCatalog()]);
+    });
+  }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || q.length < 2) return;
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      try {
+        const results = await searchLiveManga({ search: q, perPage: 12 });
+        if (!cancelled && results.length > 0) {
+          komaStore.mergeCatalogItems(results);
+        }
+      } catch {
+        // ignore network errors
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [query, open]);
 
   // Detect direct URL paste
   const directUrlMatch = useMemo(() => {

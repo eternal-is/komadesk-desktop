@@ -1,4 +1,4 @@
-﻿import { useState, useMemo } from "react";
+﻿import { useState, useMemo, useEffect } from "react";
 import {
   Sparkles,
   Play,
@@ -45,10 +45,18 @@ export function DiscoverView({
   const [urlInput, setUrlInput] = useState("");
   const [activeHeroIdx, setActiveHeroIdx] = useState(0);
 
-  const catalog = komaStore.getCatalog();
-  const library = komaStore.getLibrary();
-  const history = komaStore.getHistory();
+  const [catalog, setCatalog] = useState(komaStore.getCatalog());
+  const [library, setLibrary] = useState(komaStore.getLibrary());
+  const [history, setHistory] = useState(komaStore.getHistory());
   const sources = komaStore.getSources();
+
+  useEffect(() => {
+    return komaStore.subscribe(() => {
+      setCatalog([...komaStore.getCatalog()]);
+      setLibrary([...komaStore.getLibrary()]);
+      setHistory([...komaStore.getHistory()]);
+    });
+  }, []);
 
   // Featured hero items
   const heroItems = useMemo(() => {

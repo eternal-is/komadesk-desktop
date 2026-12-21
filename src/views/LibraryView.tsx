@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Library as LibraryIcon,
   Search,
@@ -9,6 +9,7 @@ import {
   List,
   BookOpen,
   ArrowUpDown,
+  FolderOpen,
 } from "lucide-react";
 import { MangaCard } from "../components/MangaCard";
 import { SourceBadge } from "../components/SourceBadge";
@@ -18,6 +19,7 @@ import {
   STATUS_LABELS,
 } from "../lib/types";
 import { komaStore } from "../lib/storage";
+import { parseLocalFilesToChapter } from "../lib/cbz";
 import { useToast } from "../components/ToastProvider";
 
 interface LibraryViewProps {
@@ -35,7 +37,37 @@ export function LibraryView({ onSelectManga, onReadChapter }: LibraryViewProps) 
   );
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
-  const library = komaStore.getLibrary();
+  const [library, setLibrary] = useState(komaStore.getLibrary());
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return komaStore.subscribe(() => {
+      setLibrary([...komaStore.getLibrary()]);
+    });
+  }, []);
+
+  const handleOpenLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    try {
+      const parsed = await parseLocalFilesToChapter(files);
+      const res = komaStore.importLocalChapter(parsed);
+      toast({
+        title: "Chapter Imported",
+        description: `Loaded "${parsed.title}" (${parsed.pages.length} pages).`,
+        type: "success",
+      });
+      onReadChapter(res.sourceId, res.externalSlug, res.chapterId);
+    } catch (err) {
+      toast({
+        title: "Import Failed",
+        description: err instanceof Error ? err.message : "Could not read files.",
+        type: "error",
+      });
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   // Extract unique categories
   const categories = useMemo(() => {
@@ -136,6 +168,23 @@ export function LibraryView({ onSelectManga, onReadChapter }: LibraryViewProps) 
 
         {/* View mode & Sort controls */}
         <div className="flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".cbz,.zip,image/*"
+            multiple
+            className="hidden"
+            onChange={handleOpenLocalFiles}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF5722] hover:bg-[#e64a19] text-white text-xs font-semibold transition-colors shadow-sm"
+            title="Open local .CBZ, .ZIP, or image files to read"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>Open .CBZ / Images</span>
+          </button>
           <div className="flex items-center gap-1 p-1 rounded-lg bg-[#14171c] border border-[#22262e]">
             <button
               onClick={() => setViewMode("grid")}

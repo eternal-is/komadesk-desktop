@@ -14,7 +14,9 @@ import {
   HelpCircle,
   ArrowUp,
   ArrowDown,
+  FolderOpen,
 } from "lucide-react";
+import { parseLocalFilesToChapter } from "../lib/cbz";
 import {
   asset,
   type SourceId,
@@ -50,6 +52,32 @@ export function ReaderView({
   const [hudVisible, setHudVisible] = useState(true);
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
   const [shortcutsOverlayOpen, setShortcutsOverlayOpen] = useState(false);
+  const localFileRef = useRef<HTMLInputElement>(null);
+
+  const handleLoadLocalIntoReader = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    try {
+      const parsed = await parseLocalFilesToChapter(files);
+      const res = komaStore.importLocalChapter(parsed, {
+        sourceId,
+        externalSlug: slug,
+      });
+      toast({
+        title: "Chapter Loaded",
+        description: `Reading "${parsed.title}" (${parsed.pages.length} pages).`,
+        type: "success",
+      });
+      onNavigateChapter(res.chapterId);
+    } catch (err) {
+      toast({
+        title: "Load Failed",
+        description: err instanceof Error ? err.message : "Could not load archive.",
+        type: "error",
+      });
+    } finally {
+      if (localFileRef.current) localFileRef.current.value = "";
+    }
+  };
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -545,6 +573,25 @@ export function ReaderView({
               title={`Toggle Direction: currently ${settings.readingDirection.toUpperCase()}`}
             >
               {settings.readingDirection.toUpperCase()}
+            </button>
+
+            {/* Load local CBZ / ZIP / Images */}
+            <input
+              ref={localFileRef}
+              type="file"
+              accept=".cbz,.zip,image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleLoadLocalIntoReader(e.target.files)}
+            />
+            <button
+              type="button"
+              onClick={() => localFileRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#14171c] border border-[#22262e] text-[11px] font-semibold text-slate-300 hover:text-white hover:border-[#FF5722]/60 transition-colors"
+              title="Open .CBZ, .ZIP, or image files into this chapter"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-[#FF5722]" />
+              <span className="hidden md:inline">Load .CBZ</span>
             </button>
 
             {/* Warm Paper Tint Toggle */}
