@@ -127,11 +127,22 @@ export interface NormalizedMangaSummary {
   // New popularity and suggestion metrics
   viewsToday?: number;
   viewsMonth?: number;
+  viewsYear?: number;
+  viewsAllTime?: number;
   popularityRank?: number;
+  trendingRankToday?: number;
+  trendingRankMonth?: number;
+  trendingRankYear?: number;
+  trendingRankAllTime?: number;
+  bookmarksCount?: number;
+  growthPercentToday?: number;
   isPopularToday?: boolean;
   isPopularMonth?: boolean;
+  isPopularYear?: boolean;
+  isAllTimeLegend?: boolean;
   isStaffPick?: boolean;
   isNewRelease?: boolean;
+  similarReason?: string;
 }
 
 export interface NormalizedMangaDetail extends NormalizedMangaSummary {

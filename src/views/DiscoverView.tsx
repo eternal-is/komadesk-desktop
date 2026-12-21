@@ -28,6 +28,7 @@ import { useToast } from "../components/ToastProvider";
 interface DiscoverViewProps {
   onSelectManga: (sourceId: SourceId, slug: string) => void;
   onReadChapter: (sourceId: SourceId, slug: string, chapterId: string) => void;
+  onNavigateToTrending?: () => void;
 }
 
 type PopularFilter = "all" | "popular_today" | "trending_month" | "staff_picks" | "new_drops";
@@ -35,6 +36,7 @@ type PopularFilter = "all" | "popular_today" | "trending_month" | "staff_picks" 
 export function DiscoverView({
   onSelectManga,
   onReadChapter,
+  onNavigateToTrending,
 }: DiscoverViewProps) {
   const { toast } = useToast();
   const [popularTab, setPopularTab] = useState<PopularFilter>("all");
@@ -390,9 +392,20 @@ export function DiscoverView({
               HOT
             </span>
           </div>
-          <span className="text-xs font-mono text-slate-400">
-            Updated every hour based on live reads
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono text-slate-400 hidden sm:inline">
+              Updated hourly based on live reads
+            </span>
+            {onNavigateToTrending && (
+              <button
+                onClick={onNavigateToTrending}
+                className="flex items-center gap-1 text-xs font-mono text-[#FF5722] hover:underline"
+              >
+                <span>Full Charts</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
@@ -427,9 +440,20 @@ export function DiscoverView({
               MONTHLY TOP
             </span>
           </div>
-          <span className="text-xs font-mono text-slate-400">
-            Aggregated across MangaHub, MangaGeko & MangaKatana
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono text-slate-400 hidden sm:inline">
+              Aggregated across MangaHub, MangaGeko & MangaKatana
+            </span>
+            {onNavigateToTrending && (
+              <button
+                onClick={onNavigateToTrending}
+                className="flex items-center gap-1 text-xs font-mono text-emerald-400 hover:underline"
+              >
+                <span>Full Leaderboard</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">

@@ -53,7 +53,7 @@ export function MangaDetailView({
   const libraryEntry = komaStore.getLibraryEntry(sourceId, slug);
   const allCatalog = komaStore.getCatalog();
 
-  // Recommendations: Find series with overlapping genres, excluding current manga
+  // Recommendations with match percentage & shared genres
   const recommendations = useMemo(() => {
     if (!manga) return [];
     const currentGenres = new Set(manga.genres.map((g) => g.toLowerCase()));
@@ -62,16 +62,26 @@ export function MangaDetailView({
       .filter((m) => !(m.sourceId === sourceId && m.externalSlug === slug))
       .map((item) => {
         let score = 0;
+        const shared: string[] = [];
         item.genres.forEach((g) => {
-          if (currentGenres.has(g.toLowerCase())) score += 2;
+          if (currentGenres.has(g.toLowerCase())) {
+            score += 3;
+            shared.push(g);
+          }
         });
         if (item.sourceId === sourceId) score += 1;
-        if (item.format === manga.format) score += 1;
-        return { item, score };
+        if (item.format === manga.format) score += 2;
+        if (item.isPopularToday || item.isPopularMonth) score += 1;
+
+        // Base match percentage from 75% to 99%
+        const maxScore = 15;
+        const pct = Math.min(99, Math.max(76, Math.round(75 + (score / maxScore) * 24)));
+
+        return { item, score, shared, matchPct: pct };
       })
       .sort((a, b) => b.score - a.score);
 
-    return scored.slice(0, 6).map((s) => s.item);
+    return scored.slice(0, 6);
   }, [allCatalog, manga, sourceId, slug]);
 
   if (!manga) {
@@ -382,6 +392,84 @@ export function MangaDetailView({
           </div>
         </div>
 
+        {/* SUGGESTIONS & SIMILAR TO THIS (DIRECTLY BELOW DESCRIPTION) */}
+        {recommendations.length > 0 && (
+          <div className="p-5 rounded-2xl bg-[#14171c] border border-[#22262e] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#FF5722]" />
+                <h2 className="text-sm font-display font-bold text-white tracking-tight uppercase">
+                  Suggestions & Similar to this Series
+                </h2>
+                <span className="px-2 py-0.5 rounded bg-[#FF5722]/15 text-[#FF7A50] border border-[#FF5722]/30 text-[10px] font-mono font-bold">
+                  {manga.genres.slice(0, 2).join(" • ")}
+                </span>
+              </div>
+              <span className="text-xs font-mono text-slate-400">
+                AI Match Score & Shared DNA
+              </span>
+            </div>
+
+            {manga.similarReason && (
+              <p className="text-xs text-slate-300 bg-[#101216] p-2.5 rounded-xl border border-[#22262e] leading-relaxed">
+                <span className="text-[#FF5722] font-semibold font-mono">STORY MATCH: </span>
+                {manga.similarReason}
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+              {recommendations.map(({ item: rec, matchPct, shared }) => (
+                <div
+                  key={`inline-sim-${rec.sourceId}-${rec.externalSlug}`}
+                  onClick={() => {
+                    if (onSelectManga) onSelectManga(rec.sourceId, rec.externalSlug);
+                  }}
+                  className="group relative flex flex-col rounded-xl bg-[#101216] border border-[#22262e] p-2 hover:border-slate-500 hover:bg-[#181c22] transition-all cursor-pointer"
+                >
+                  <div className="relative mb-2">
+                    <MangaCover
+                      coverUrl={rec.coverUrl}
+                      fallbackCover={rec.fallbackCover}
+                      title={rec.title}
+                    />
+                    <div className="absolute top-1.5 left-1.5 z-10">
+                      <SourceBadge sourceId={rec.sourceId} size="xs" />
+                    </div>
+                    <div className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.2 rounded bg-emerald-500 text-black text-[10px] font-mono font-bold shadow-md">
+                      {matchPct}% Match
+                    </div>
+                  </div>
+
+                  <h3 className="text-xs font-semibold text-slate-100 group-hover:text-[#FF5722] transition-colors line-clamp-1">
+                    {rec.title}
+                  </h3>
+                  <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                    {shared.slice(0, 2).join(", ") || rec.genres.slice(0, 2).join(", ")}
+                  </p>
+
+                  <div className="mt-2 pt-2 border-t border-[#22262e] flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-amber-400">★ {rec.rating.toFixed(1)}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReadChapter(
+                          rec.sourceId,
+                          rec.externalSlug,
+                          rec.chapters[0]?.externalId || "chapter-1"
+                        );
+                      }}
+                      className="flex items-center gap-1 text-[#FF5722] hover:text-[#FF7A50] font-semibold"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" />
+                      <span>Read</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Chapters Section */}
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -530,7 +618,7 @@ export function MangaDetailView({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 sm:gap-4">
-              {recommendations.map((rec) => (
+              {recommendations.map(({ item: rec }) => (
                 <MangaCard
                   key={`rec-${rec.sourceId}-${rec.externalSlug}`}
                   manga={rec}

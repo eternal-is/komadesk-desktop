@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   Compass,
+  Flame,
   Library,
   Globe,
   Bell,
@@ -32,6 +33,7 @@ interface AppShellProps {
 
 const NAV_ITEMS = [
   { id: "discover", label: "Discover", icon: Compass },
+  { id: "trending", label: "Trending Charts", icon: Flame },
   { id: "library", label: "Library", icon: Library },
   { id: "browse", label: "Browse Sources", icon: Globe },
   { id: "updates", label: "Updates", icon: Bell },
@@ -248,6 +250,7 @@ export function AppShell({
               const isActive = currentView === item.id;
               const isLibrary = item.id === "library";
               const isUpdates = item.id === "updates";
+              const isTrending = item.id === "trending";
 
               return (
                 <button
@@ -278,6 +281,12 @@ export function AppShell({
                   {!collapsed && isLibrary && totalUnread > 0 && (
                     <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded-full bg-[#FF5722] text-white">
                       {totalUnread}
+                    </span>
+                  )}
+
+                  {!collapsed && isTrending && (
+                    <span className="px-1.5 py-0.2 text-[9px] font-mono font-bold rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      HOT
                     </span>
                   )}
 

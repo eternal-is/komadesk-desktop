@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { AppShell } from "./components/AppShell";
 import { ToastProvider } from "./components/ToastProvider";
 import { DiscoverView } from "./views/DiscoverView";
+import { TrendingView } from "./views/TrendingView";
 import { LibraryView } from "./views/LibraryView";
 import { BrowseView } from "./views/BrowseView";
 import { UpdatesView } from "./views/UpdatesView";
@@ -37,6 +38,7 @@ export default function App() {
       } else if (
         [
           "discover",
+          "trending",
           "library",
           "browse",
           "updates",
@@ -106,6 +108,14 @@ export default function App() {
       >
         {currentView === "discover" && (
           <DiscoverView
+            onSelectManga={handleSelectManga}
+            onReadChapter={handleReadChapter}
+            onNavigateToTrending={() => handleNavigate("trending")}
+          />
+        )}
+
+        {currentView === "trending" && (
+          <TrendingView
             onSelectManga={handleSelectManga}
             onReadChapter={handleReadChapter}
           />

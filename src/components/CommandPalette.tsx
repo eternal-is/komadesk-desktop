@@ -62,6 +62,7 @@ export function CommandPalette({
 
   const navItems = [
     { id: "nav-discover", label: "Discover Series", view: "discover", icon: Compass },
+    { id: "nav-trending", label: "Trending & Charts", view: "trending", icon: Flame },
     { id: "nav-library", label: "My Library", view: "library", icon: Library },
     { id: "nav-browse", label: "Browse Sources", view: "browse", icon: Globe },
     { id: "nav-updates", label: "Release Updates", view: "updates", icon: Bell },
