@@ -361,11 +361,7 @@ pub fn rank_trending_feeds(
 
     ingest_feed(&mut map, popular, true, source_filter);
     ingest_feed(&mut map, latest, false, source_filter);
-
-    // Fallback to cached DB summaries only if live feeds haven't populated yet
-    if map.is_empty() {
-        ingest_feed(&mut map, cached, true, source_filter);
-    }
+    let _ = cached;
 
     let inv_rank = |r: usize| -> f32 {
         if r > 0 {

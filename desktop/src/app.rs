@@ -1281,10 +1281,10 @@ impl KomaDeskApp {
             None,
         );
 
-        let mut featured: Vec<(SourceId, String, String, String, String, String, String, String, String)> = live_today
+        let featured: Vec<(SourceId, String, String, String, String, String, String, String)> = live_today
             .iter()
             .filter(|r| r.manga.is_live)
-            .take(4)
+            .take(5)
             .map(|r| {
                 let m = &r.manga;
                 let subtitle = format!(
@@ -1306,171 +1306,145 @@ impl KomaDeskApp {
                     m.fallback_cover.clone(),
                     subtitle,
                     desc,
-                    String::new(),
                     m.latest_chapter_text.clone(),
                 )
             })
             .collect();
 
         if featured.is_empty() {
-            featured = vec![
-                (
-                    SourceId::MangaHub,
-                    "kurogane-rain-protocol".into(),
-                    "Kurogane: Rain Protocol".into(),
-                    "asset:kurogane".into(),
-                    "asset:kurogane".into(),
-                    "Offline-ready flagship Seinen · 18 chapters of high-res ink".into(),
-                    "In the drowned wards of Neo-Edo 2094, rogue shrine courier Kenji Kurogane carries the last vermilion-forged blade capable of severing neural contracts.".into(),
-                    "chapter-14".into(),
-                    "Ch. 14".into(),
-                ),
-                (
-                    SourceId::MangaGeko,
-                    "magic-emperor-mg1".into(),
-                    "Magic Emperor".into(),
-                    "https://imgsrv5.com/avatar/288x412/media/manga_covers/magic-emperor-mg1.webp".into(),
-                    "asset:abyss".into(),
-                    "Live on MangaGeko · 940+ chapters streamed natively".into(),
-                    "Betrayed and slain by seven emperors, demonic mastermind Zhuo Yifan awakens inside the body of a humble steward — wielding the Book of Nine Secrets to claw back his throne.".into(),
-                    "magic-emperor-mg1-chapter-945-eng-li".into(),
-                    "Ch. 945".into(),
-                ),
-                (
-                    SourceId::MangaKatana,
-                    "the-witch-and-the-mercenary.27439".into(),
-                    "The Witch and the Mercenary".into(),
-                    "https://mangakatana.com/imgs/cover/09c/26/7f26f.jpg".into(),
-                    "asset:starlight".into(),
-                    "Live on MangaKatana · auto-tokenized chapter pages".into(),
-                    "When the era of witch hunts draws to a close, veteran mercenary Zig accepts one final contract: escort the feared witch Shasha across the perilous sea.".into(),
-                    "c1".into(),
-                    "Ch. 1".into(),
-                ),
-            ];
-        }
-        if self.hero_index >= featured.len() {
-            self.hero_index = 0;
-        }
-        if self.last_hero_tick.elapsed() > Duration::from_secs(11) {
-            self.last_hero_tick = Instant::now();
-            self.hero_index = (self.hero_index + 1) % featured.len();
-        }
-        let hero = featured[self.hero_index].clone();
-
-        Frame::default()
-            .fill(SURFACE)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(Rounding::same(16))
-            .inner_margin(Margin::same(22))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width((ui.available_width() - 210.0).max(320.0));
-                        ui.horizontal(|ui| {
-                            source_badge(ui, hero.0);
+            Frame::default()
+                .fill(SURFACE)
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .corner_radius(Rounding::same(16))
+                .inner_margin(Margin::same(22))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if self.trending_loading {
+                            ui.spinner();
                             ui.label(
-                                RichText::new("FEATURED SPOTLIGHT")
-                                    .size(10.5)
-                                    .strong()
-                                    .color(ACCENT_HOVER),
-                            );
-                        });
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(hero.2)
-                                .size(28.0)
-                                .strong()
-                                .color(Color32::WHITE),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(&hero.5).size(12.0).color(MUTED));
-                        ui.add_space(10.0);
-                        ui.add(
-                            egui::Label::new(RichText::new(&hero.6).size(13.0).color(TEXT)).wrap(),
-                        );
-                        ui.add_space(16.0);
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(format!("▶  Read {}", hero.8))
-                                            .strong()
-                                            .color(Color32::WHITE),
-                                    )
-                                    .fill(ACCENT)
-                                    .min_size(Vec2::new(150.0, 36.0)),
-                                )
-                                .clicked()
-                            {
-                                if let Some(detail) = self.db.load_detail_from_db(hero.0, &hero.1) {
-                                    if !detail.chapters.is_empty() {
-                                        let idx = if hero.7.is_empty() {
-                                            0
-                                        } else {
-                                            detail
-                                                .chapters
-                                                .iter()
-                                                .position(|c| c.external_id == hero.7)
-                                                .unwrap_or(0)
-                                        };
-                                        self.open_reader(detail, idx);
-                                    } else {
-                                        self.open_detail_key(hero.0, &hero.1, None);
-                                    }
-                                } else {
-                                    self.open_detail_key(hero.0, &hero.1, None);
-                                }
-                            }
-                            if ui
-                                .add(
-                                    egui::Button::new("Series Details")
-                                        .min_size(Vec2::new(120.0, 36.0)),
-                                )
-                                .clicked()
-                            {
-                                self.open_detail_key(hero.0, &hero.1, None);
-                            }
-                            for i in 0..featured.len() {
-                                let active = i == self.hero_index;
-                                let (rect, response) = ui.allocate_exact_size(
-                                    Vec2::new(if active { 24.0 } else { 8.0 }, 8.0),
-                                    Sense::click(),
-                                );
-                                ui.painter().rect_filled(
-                                    rect,
-                                    Rounding::same(4),
-                                    if active { ACCENT } else { DIM },
-                                );
-                                if response.clicked() {
-                                    self.hero_index = i;
-                                    self.last_hero_tick = Instant::now();
-                                }
-                            }
-                        });
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(150.0, 225.0), Sense::hover());
-                        if let Some(tex) = self.texture_for(&hero.3, &hero.4, hero.0) {
-                            ui.painter().image(
-                                tex.id(),
-                                rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
+                                RichText::new("Fetching live trending spotlight from sources…")
+                                    .size(13.5)
+                                    .color(MUTED),
                             );
                         } else {
-                            ui.painter().rect_filled(rect, Rounding::same(10), ELEVATED);
+                            ui.label(
+                                RichText::new("No live spotlight loaded yet.")
+                                    .size(13.5)
+                                    .color(MUTED),
+                            );
+                            if ui.button("⟳ Fetch Live").clicked() {
+                                self.reload_trending();
+                            }
                         }
-                        ui.painter().rect_stroke(
-                            rect,
-                            Rounding::same(10),
-                            Stroke::new(1.0_f32, BORDER),
-                            egui::StrokeKind::Outside,
-                        );
                     });
                 });
-            });
+        } else {
+            if self.hero_index >= featured.len() {
+                self.hero_index = 0;
+            }
+            if self.last_hero_tick.elapsed() > Duration::from_secs(11) {
+                self.last_hero_tick = Instant::now();
+                self.hero_index = (self.hero_index + 1) % featured.len();
+            }
+            let hero = featured[self.hero_index].clone();
+
+            Frame::default()
+                .fill(SURFACE)
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .corner_radius(Rounding::same(16))
+                .inner_margin(Margin::same(22))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_max_width((ui.available_width() - 210.0).max(320.0));
+                            ui.horizontal(|ui| {
+                                source_badge(ui, hero.0);
+                                ui.label(
+                                    RichText::new("LIVE SPOTLIGHT")
+                                        .size(10.5)
+                                        .strong()
+                                        .color(ACCENT_HOVER),
+                                );
+                            });
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(&hero.2)
+                                    .size(26.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(&hero.5).size(12.0).color(MUTED));
+                            ui.add_space(10.0);
+                            ui.add(
+                                egui::Label::new(RichText::new(&hero.6).size(13.0).color(TEXT)).wrap(),
+                            );
+                            ui.add_space(16.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(format!("▶  Open {}", hero.7))
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(ACCENT)
+                                        .min_size(Vec2::new(150.0, 36.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.open_detail_key(hero.0, &hero.1, None);
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new("Series Details")
+                                            .min_size(Vec2::new(120.0, 36.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.open_detail_key(hero.0, &hero.1, None);
+                                }
+                                for i in 0..featured.len() {
+                                    let active = i == self.hero_index;
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        Vec2::new(if active { 24.0 } else { 8.0 }, 8.0),
+                                        Sense::click(),
+                                    );
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        Rounding::same(4),
+                                        if active { ACCENT } else { DIM },
+                                    );
+                                    if response.clicked() {
+                                        self.hero_index = i;
+                                        self.last_hero_tick = Instant::now();
+                                    }
+                                }
+                            });
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::new(150.0, 225.0), Sense::hover());
+                            if let Some(tex) = self.texture_for(&hero.3, &hero.4, hero.0) {
+                                ui.painter().image(
+                                    tex.id(),
+                                    rect,
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            } else {
+                                ui.painter().rect_filled(rect, Rounding::same(10), ELEVATED);
+                            }
+                            ui.painter().rect_stroke(
+                                rect,
+                                Rounding::same(10),
+                                Stroke::new(1.0_f32, BORDER),
+                                egui::StrokeKind::Outside,
+                            );
+                        });
+                    });
+                });
+        }
 
         ui.add_space(22.0);
         if !self.progress_entries.is_empty() {
@@ -1670,49 +1644,134 @@ impl KomaDeskApp {
             .filter(|s| s.live)
             .map(|s| s.source.name())
             .collect();
+        let blurb = match self.trending_timeframe {
+            TrendingTimeframe::Today => "Fresh chapters dropped in the last 24h, ranked by update velocity.",
+            TrendingTimeframe::ThisMonth => "Hottest active titles over the last 31 days across live sources.",
+            TrendingTimeframe::ThisYear => "Highest-rated and deepest live series across the year.",
+            TrendingTimeframe::AllTime => "Lifetime popularity, rating & chapter depth across sources.",
+        };
         ui.label(
             RichText::new(format!(
-                "{} ranked titles · Live sources: {} · {} popular + {} latest candidates",
+                "{} · {} ranked · Live sources: {}",
+                blurb,
                 ranked.len(),
                 if live_sources_label.is_empty() {
-                    "Cached".to_string()
+                    "None".to_string()
                 } else {
                     live_sources_label.join(", ")
                 },
-                self.trending_popular.len(),
-                self.trending_latest.len(),
             ))
-            .size(11.0)
-            .monospace()
-            .color(DIM),
+            .size(11.5)
+            .color(MUTED),
         );
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
+        // Top 3 Spotlight Podium
+        if ranked.len() >= 3 {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(14.0, 14.0);
+                for entry in ranked.iter().take(3) {
+                    let (medal_color, medal_label) = match entry.rank {
+                        1 => (Color32::from_rgb(251, 191, 36), "#1 GOLD"),
+                        2 => (Color32::from_rgb(203, 213, 225), "#2 SILVER"),
+                        _ => (Color32::from_rgb(251, 146, 60), "#3 BRONZE"),
+                    };
+                    Frame::default()
+                        .fill(SURFACE)
+                        .stroke(Stroke::new(1.2_f32, medal_color.linear_multiply(0.55)))
+                        .corner_radius(Rounding::same(14))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(310.0);
+                            ui.horizontal(|ui| {
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::new(82.0, 122.0), Sense::click());
+                                if let Some(tex) = self.texture_for(
+                                    &entry.manga.cover_url,
+                                    &entry.manga.fallback_cover,
+                                    entry.manga.source,
+                                ) {
+                                    ui.painter().image(
+                                        tex.id(),
+                                        rect,
+                                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                        Color32::WHITE,
+                                    );
+                                } else {
+                                    ui.painter().rect_filled(rect, Rounding::same(8), ELEVATED);
+                                }
+                                if resp.clicked() {
+                                    self.open_detail(entry.manga.clone());
+                                }
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(medal_label)
+                                                .size(11.0)
+                                                .strong()
+                                                .monospace()
+                                                .color(medal_color),
+                                        );
+                                        source_badge(ui, entry.manga.source);
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(truncate_chars(&entry.manga.title, 34))
+                                                .size(14.0)
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}% · {}",
+                                            entry.score_pct, entry.reason
+                                        ))
+                                        .size(11.0)
+                                        .color(ACCENT_HOVER),
+                                    );
+                                    ui.add_space(6.0);
+                                    if ui.button("Open Series →").clicked() {
+                                        self.open_detail(entry.manga.clone());
+                                    }
+                                });
+                            });
+                        });
+                }
+            });
+            ui.add_space(18.0);
+        }
+
+        let rest_start = if ranked.len() >= 3 { 3 } else { 0 };
         ui.horizontal_wrapped(|ui| {
-            for entry in ranked.iter().take(24) {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        let rank_color = match entry.rank {
-                            1 => Color32::from_rgb(251, 191, 36),
-                            2 => Color32::from_rgb(203, 213, 225),
-                            3 => Color32::from_rgb(251, 146, 60),
-                            _ => DIM,
-                        };
-                        ui.label(
-                            RichText::new(format!("#{}", entry.rank))
-                                .size(12.0)
-                                .strong()
-                                .monospace()
-                                .color(rank_color),
-                        );
-                        ui.label(
-                            RichText::new(format!("{}% · {}", entry.score_pct, entry.reason))
-                                .size(10.5)
-                                .color(MUTED),
-                        );
+            ui.spacing_mut().item_spacing = Vec2::new(14.0, 16.0);
+            for entry in ranked.iter().skip(rest_start).take(24) {
+                Frame::default()
+                    .fill(SURFACE)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .corner_radius(Rounding::same(12))
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("#{}", entry.rank))
+                                        .size(12.0)
+                                        .strong()
+                                        .monospace()
+                                        .color(ACCENT_HOVER),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{}% · {}", entry.score_pct, entry.age_label))
+                                        .size(10.5)
+                                        .color(MUTED),
+                                );
+                            });
+                            self.draw_manga_card(ui, &entry.manga, 164.0);
+                        });
                     });
-                    self.draw_manga_card(ui, &entry.manga, 176.0);
-                });
             }
         });
     }

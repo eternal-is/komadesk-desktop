@@ -189,43 +189,12 @@ impl Database {
             [],
         )?;
 
-        let count: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM manga", [], |r| r.get(0))?;
-        if count > 0 {
-            return Ok(());
-        }
-
-        let now = Utc::now().to_rfc3339();
-        for seed in seed_catalog() {
-            let manga_id = self.upsert_manga_summary(&seed.summary, seed.is_showcase)?;
-            for ch in &seed.chapters {
-                self.upsert_chapter(manga_id, ch)?;
-            }
-            if let Some(library) = seed.library {
-                self.conn.execute(
-                    "UPDATE manga SET in_library=1, reading_status=?2, category=?3, favorite=?4 WHERE id=?1",
-                    params![
-                        manga_id,
-                        library.reading_status.as_str(),
-                        library.category,
-                        library.favorite as i64
-                    ],
-                )?;
-                if let Some((chap_idx, page_idx, total)) = library.resume {
-                    let chapters = self.get_chapters(manga_id)?;
-                    if let Some(ch) = chapters
-                        .iter()
-                        .find(|c| (c.number - chap_idx).abs() < 0.01)
-                        .or_else(|| chapters.first())
-                    {
-                        self.save_progress(manga_id, &ch.external_id, page_idx, total, false)?;
-                    }
-                }
-            }
-            self.refresh_library_unread(manga_id)?;
-        }
-        let _ = now;
+        // Remove any previously seeded hardcoded showcase entries so Trending/Discover
+        // only ever display live-fetched or user-saved manga.
+        let _ = self.conn.execute(
+            "DELETE FROM manga WHERE is_showcase = 1 AND in_library = 0",
+            [],
+        );
         Ok(())
     }
 
@@ -329,7 +298,7 @@ impl Database {
 
     pub fn cached_all_summaries(&self, limit: usize) -> Vec<MangaSummary> {
         let mut stmt = match self.conn.prepare(
-            "SELECT * FROM manga ORDER BY is_showcase DESC, rating DESC, updated_at DESC LIMIT ?1",
+            "SELECT * FROM manga ORDER BY in_library DESC, rating DESC, updated_at DESC LIMIT ?1",
         ) {
             Ok(stmt) => stmt,
             Err(_) => return Vec::new(),
