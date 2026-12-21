@@ -290,9 +290,11 @@ impl KomaDeskApp {
                     let image = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
                     let texture =
                         ctx.load_texture(format!("img:{url}"), image, TextureOptions::LINEAR);
-                    self.textures.insert(url.clone(), texture);
-                    self.texture_order.push_back(url);
-                    while self.texture_order.len() > 180 {
+                    if !self.textures.contains_key(&url) {
+                        self.texture_order.push_back(url.clone());
+                    }
+                    self.textures.insert(url, texture);
+                    while self.texture_order.len() > 600 {
                         if let Some(old) = self.texture_order.pop_front() {
                             self.textures.remove(&old);
                         }
@@ -782,7 +784,8 @@ impl eframe::App for KomaDeskApp {
         egui::CentralPanel::default()
             .frame(Frame::default().fill(BG).inner_margin(Margin::same(18)))
             .show(ctx, |ui| {
-                ScrollArea::both()
+                ScrollArea::vertical()
+                    .id_salt("main-vertical-scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.view {
                         View::Discover => self.draw_discover(ui),
@@ -1507,11 +1510,14 @@ impl KomaDeskApp {
         } else {
             ScrollArea::horizontal()
                 .id_salt("discover-trending-today-scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| {
+                    ui.set_min_height(310.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
-                        for entry in live_today.iter().take(12) {
+                        for entry in live_today.iter().take(14) {
                             ui.vertical(|ui| {
+                                ui.set_width(176.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(format!("#{}", entry.rank))
@@ -1520,7 +1526,11 @@ impl KomaDeskApp {
                                             .monospace()
                                             .color(ACCENT_HOVER),
                                     );
-                                    ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
+                                    ui.label(
+                                        RichText::new(truncate_chars(&entry.reason, 22))
+                                            .size(10.5)
+                                            .color(MUTED),
+                                    );
                                 });
                                 self.draw_manga_card(ui, &entry.manga, 176.0);
                             });
@@ -1563,7 +1573,7 @@ impl KomaDeskApp {
         pool.extend(self.trending_latest.clone());
         pool.extend(self.browse_items.clone());
         pool.extend(cached_pool);
-        let suggestions = suggest::compute_suggestions(&pool, &self.library_entries, None, 6);
+        let suggestions = suggest::compute_suggestions(&pool, &self.library_entries, None, 12);
         if !suggestions.is_empty() {
             ui.add_space(22.0);
             section_header(
@@ -1571,18 +1581,26 @@ impl KomaDeskApp {
                 "Suggested For You",
                 "Personalized picks scored from your library's genres, authors & themes",
             );
-            ui.horizontal_wrapped(|ui| {
-                for s in &suggestions {
-                    ui.vertical(|ui| {
-                        self.draw_manga_card(ui, &s.manga, 176.0);
-                        ui.label(
-                            RichText::new(&s.reason)
-                                .size(10.5)
-                                .color(ACCENT_HOVER),
-                        );
+            ScrollArea::horizontal()
+                .id_salt("discover-suggested-scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .show(ui, |ui| {
+                    ui.set_min_height(310.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        for s in &suggestions {
+                            ui.vertical(|ui| {
+                                ui.set_width(176.0);
+                                self.draw_manga_card(ui, &s.manga, 176.0);
+                                ui.label(
+                                    RichText::new(truncate_chars(&s.reason, 26))
+                                        .size(10.5)
+                                        .color(ACCENT_HOVER),
+                                );
+                            });
+                        }
                     });
-                }
-            });
+                });
         }
     }
 
@@ -2716,7 +2734,7 @@ impl KomaDeskApp {
         similar_pool.extend(self.browse_items.clone());
         similar_pool.extend(self.db.cached_all_summaries(160));
         let similar =
-            suggest::compute_suggestions(&similar_pool, &self.library_entries, Some(&detail), 6);
+            suggest::compute_suggestions(&similar_pool, &self.library_entries, Some(&detail), 12);
         if !similar.is_empty() {
             ui.add_space(18.0);
             section_header(
@@ -2726,14 +2744,17 @@ impl KomaDeskApp {
             );
             ScrollArea::horizontal()
                 .id_salt("detail-suggested-scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| {
+                    ui.set_min_height(286.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
                         for s in &similar {
                             ui.vertical(|ui| {
+                                ui.set_width(160.0);
                                 self.draw_manga_card(ui, &s.manga, 160.0);
                                 ui.label(
-                                    RichText::new(&s.reason)
+                                    RichText::new(truncate_chars(&s.reason, 24))
                                         .size(10.5)
                                         .color(ACCENT_HOVER),
                                 );
