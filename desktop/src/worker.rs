@@ -18,6 +18,9 @@ pub enum Job {
         page: u32,
         configs: Vec<SourceConfig>,
     },
+    LoadTrending {
+        configs: Vec<SourceConfig>,
+    },
     LoadDetail {
         config: SourceConfig,
         slug: String,
@@ -43,6 +46,11 @@ pub enum Event {
     BrowseDone {
         request_id: u64,
         items: Vec<MangaSummary>,
+        statuses: Vec<SourceFeedStatus>,
+    },
+    TrendingDone {
+        popular: Vec<MangaSummary>,
+        latest: Vec<MangaSummary>,
         statuses: Vec<SourceFeedStatus>,
     },
     DetailDone {
@@ -180,6 +188,68 @@ pub fn spawn(ctx: egui::Context) -> WorkerHandle {
                         let _ = tx.send(Event::BrowseDone {
                             request_id,
                             items: merged,
+                            statuses,
+                        });
+                    }
+                    Job::LoadTrending { configs } => {
+                        let targets: Vec<SourceConfig> =
+                            configs.into_iter().filter(|c| c.enabled).collect();
+                        let mut handles = Vec::new();
+                        for config in targets {
+                            for mode in ["popular", "latest"] {
+                                let client = client.clone();
+                                let config = config.clone();
+                                handles.push(tokio::spawn(async move {
+                                    let start = Instant::now();
+                                    let result = sources::browse(&client, &config, mode, 1).await;
+                                    let latency = start.elapsed().as_millis();
+                                    (config.id, mode, result, latency)
+                                }));
+                            }
+                        }
+
+                        let mut popular = Vec::new();
+                        let mut latest = Vec::new();
+                        let mut statuses = Vec::new();
+                        for handle in handles {
+                            if let Ok((source_id, mode, result, latency)) = handle.await {
+                                match result {
+                                    Ok(items) if !items.is_empty() => {
+                                        if mode == "popular" {
+                                            statuses.push(SourceFeedStatus {
+                                                source: source_id,
+                                                live: true,
+                                                latency_ms: latency,
+                                                count: items.len(),
+                                                note: format!("LIVE · {latency}ms"),
+                                            });
+                                            popular.extend(items);
+                                        } else {
+                                            latest.extend(items);
+                                        }
+                                    }
+                                    Ok(_) | Err(_) => {
+                                        if mode == "popular" {
+                                            let err = match result {
+                                                Ok(_) => "no results".to_string(),
+                                                Err(err) => err.to_string(),
+                                            };
+                                            statuses.push(SourceFeedStatus {
+                                                source: source_id,
+                                                live: false,
+                                                latency_ms: latency,
+                                                count: 0,
+                                                note: err,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        let _ = tx.send(Event::TrendingDone {
+                            popular,
+                            latest,
                             statuses,
                         });
                     }

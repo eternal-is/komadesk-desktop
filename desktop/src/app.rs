@@ -72,6 +72,10 @@ pub struct KomaDeskApp {
     sidebar_collapsed: bool,
     trending_timeframe: TrendingTimeframe,
     trending_source: Option<SourceId>,
+    trending_popular: Vec<MangaSummary>,
+    trending_latest: Vec<MangaSummary>,
+    trending_statuses: Vec<SourceFeedStatus>,
+    trending_loading: bool,
     brand_icon: Option<TextureHandle>,
     source_configs: Vec<SourceConfig>,
     settings: ReaderSettings,
@@ -133,6 +137,10 @@ impl KomaDeskApp {
             sidebar_collapsed: false,
             trending_timeframe: TrendingTimeframe::Today,
             trending_source: None,
+            trending_popular: Vec::new(),
+            trending_latest: Vec::new(),
+            trending_statuses: Vec::new(),
+            trending_loading: true,
             brand_icon: load_brand_texture(&cc.egui_ctx),
             source_configs,
             settings,
@@ -168,6 +176,7 @@ impl KomaDeskApp {
             last_hero_tick: Instant::now(),
         };
         app.reload_browse();
+        app.reload_trending();
         let _ = app.worker.jobs.send(Job::Ping {
             configs: app.source_configs.clone(),
         });
@@ -193,6 +202,13 @@ impl KomaDeskApp {
             .find(|c| c.id == id)
             .cloned()
             .unwrap_or_else(|| SourceConfig::defaults(id))
+    }
+
+    fn reload_trending(&mut self) {
+        self.trending_loading = true;
+        let _ = self.worker.jobs.send(Job::LoadTrending {
+            configs: self.source_configs.clone(),
+        });
     }
 
     fn reload_browse(&mut self) {
@@ -288,6 +304,24 @@ impl KomaDeskApp {
                     if !url.starts_with("asset:") {
                         eprintln!("image load failed: {url} ({error})");
                     }
+                }
+                Event::TrendingDone {
+                    mut popular,
+                    mut latest,
+                    statuses,
+                } => {
+                    for item in &popular {
+                        let _ = self.db.upsert_manga_summary(item, false);
+                    }
+                    for item in &latest {
+                        let _ = self.db.upsert_manga_summary(item, false);
+                    }
+                    self.decorate_summaries(&mut popular);
+                    self.decorate_summaries(&mut latest);
+                    self.trending_popular = popular;
+                    self.trending_latest = latest;
+                    self.trending_statuses = statuses;
+                    self.trending_loading = false;
                 }
                 Event::BrowseDone {
                     request_id,
@@ -1238,43 +1272,91 @@ impl KomaDeskApp {
     }
 
     fn draw_discover(&mut self, ui: &mut egui::Ui) {
-        let featured = [
-            (
-                SourceId::MangaHub,
-                "kurogane-rain-protocol",
-                "Kurogane: Rain Protocol",
-                "asset:kurogane",
-                "Offline-ready flagship Seinen · 18 chapters of high-res ink",
-                "In the drowned wards of Neo-Edo 2094, rogue shrine courier Kenji Kurogane carries the last vermilion-forged blade capable of severing neural contracts.",
-                "chapter-14",
-                "Ch. 14",
-            ),
-            (
-                SourceId::MangaGeko,
-                "magic-emperor-mg1",
-                "Magic Emperor",
-                "https://imgsrv5.com/avatar/288x412/media/manga_covers/magic-emperor-mg1.webp",
-                "Live on MangaGeko · 940+ chapters streamed natively",
-                "Betrayed and slain by seven emperors, demonic mastermind Zhuo Yifan awakens inside the body of a humble steward — wielding the Book of Nine Secrets to claw back his throne.",
-                "magic-emperor-mg1-chapter-945-eng-li",
-                "Ch. 945",
-            ),
-            (
-                SourceId::MangaKatana,
-                "the-witch-and-the-mercenary.27439",
-                "The Witch and the Mercenary",
-                "https://mangakatana.com/imgs/cover/09c/26/7f26f.jpg",
-                "Live on MangaKatana · auto-tokenized chapter pages",
-                "When the era of witch hunts draws to a close, veteran mercenary Zig accepts one final contract: escort the feared witch Shasha across the perilous sea.",
-                "c1",
-                "Ch. 1",
-            ),
-        ];
+        let cached_pool = self.db.cached_all_summaries(180);
+        let live_today = suggest::rank_trending_feeds(
+            &self.trending_popular,
+            &self.trending_latest,
+            &cached_pool,
+            TrendingTimeframe::Today,
+            None,
+        );
+
+        let mut featured: Vec<(SourceId, String, String, String, String, String, String, String, String)> = live_today
+            .iter()
+            .filter(|r| r.manga.is_live)
+            .take(4)
+            .map(|r| {
+                let m = &r.manga;
+                let subtitle = format!(
+                    "{} · {} · {}",
+                    m.source.name(),
+                    r.reason,
+                    m.latest_chapter_text
+                );
+                let desc = if m.description.trim().is_empty() {
+                    format!("Live on {} · {}", m.source.name(), m.latest_chapter_text)
+                } else {
+                    truncate_chars(&m.description, 220)
+                };
+                (
+                    m.source,
+                    m.slug.clone(),
+                    m.title.clone(),
+                    m.cover_url.clone(),
+                    m.fallback_cover.clone(),
+                    subtitle,
+                    desc,
+                    String::new(),
+                    m.latest_chapter_text.clone(),
+                )
+            })
+            .collect();
+
+        if featured.is_empty() {
+            featured = vec![
+                (
+                    SourceId::MangaHub,
+                    "kurogane-rain-protocol".into(),
+                    "Kurogane: Rain Protocol".into(),
+                    "asset:kurogane".into(),
+                    "asset:kurogane".into(),
+                    "Offline-ready flagship Seinen · 18 chapters of high-res ink".into(),
+                    "In the drowned wards of Neo-Edo 2094, rogue shrine courier Kenji Kurogane carries the last vermilion-forged blade capable of severing neural contracts.".into(),
+                    "chapter-14".into(),
+                    "Ch. 14".into(),
+                ),
+                (
+                    SourceId::MangaGeko,
+                    "magic-emperor-mg1".into(),
+                    "Magic Emperor".into(),
+                    "https://imgsrv5.com/avatar/288x412/media/manga_covers/magic-emperor-mg1.webp".into(),
+                    "asset:abyss".into(),
+                    "Live on MangaGeko · 940+ chapters streamed natively".into(),
+                    "Betrayed and slain by seven emperors, demonic mastermind Zhuo Yifan awakens inside the body of a humble steward — wielding the Book of Nine Secrets to claw back his throne.".into(),
+                    "magic-emperor-mg1-chapter-945-eng-li".into(),
+                    "Ch. 945".into(),
+                ),
+                (
+                    SourceId::MangaKatana,
+                    "the-witch-and-the-mercenary.27439".into(),
+                    "The Witch and the Mercenary".into(),
+                    "https://mangakatana.com/imgs/cover/09c/26/7f26f.jpg".into(),
+                    "asset:starlight".into(),
+                    "Live on MangaKatana · auto-tokenized chapter pages".into(),
+                    "When the era of witch hunts draws to a close, veteran mercenary Zig accepts one final contract: escort the feared witch Shasha across the perilous sea.".into(),
+                    "c1".into(),
+                    "Ch. 1".into(),
+                ),
+            ];
+        }
+        if self.hero_index >= featured.len() {
+            self.hero_index = 0;
+        }
         if self.last_hero_tick.elapsed() > Duration::from_secs(11) {
             self.last_hero_tick = Instant::now();
             self.hero_index = (self.hero_index + 1) % featured.len();
         }
-        let hero = &featured[self.hero_index];
+        let hero = featured[self.hero_index].clone();
 
         Frame::default()
             .fill(SURFACE)
@@ -1302,17 +1384,17 @@ impl KomaDeskApp {
                                 .color(Color32::WHITE),
                         );
                         ui.add_space(4.0);
-                        ui.label(RichText::new(hero.4).size(12.0).color(MUTED));
+                        ui.label(RichText::new(&hero.5).size(12.0).color(MUTED));
                         ui.add_space(10.0);
                         ui.add(
-                            egui::Label::new(RichText::new(hero.5).size(13.0).color(TEXT)).wrap(),
+                            egui::Label::new(RichText::new(&hero.6).size(13.0).color(TEXT)).wrap(),
                         );
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new(format!("▶  Read {}", hero.7))
+                                        RichText::new(format!("▶  Read {}", hero.8))
                                             .strong()
                                             .color(Color32::WHITE),
                                     )
@@ -1321,15 +1403,23 @@ impl KomaDeskApp {
                                 )
                                 .clicked()
                             {
-                                if let Some(detail) = self.db.load_detail_from_db(hero.0, hero.1) {
-                                    let idx = detail
-                                        .chapters
-                                        .iter()
-                                        .position(|c| c.external_id == hero.6)
-                                        .unwrap_or(0);
-                                    self.open_reader(detail, idx);
+                                if let Some(detail) = self.db.load_detail_from_db(hero.0, &hero.1) {
+                                    if !detail.chapters.is_empty() {
+                                        let idx = if hero.7.is_empty() {
+                                            0
+                                        } else {
+                                            detail
+                                                .chapters
+                                                .iter()
+                                                .position(|c| c.external_id == hero.7)
+                                                .unwrap_or(0)
+                                        };
+                                        self.open_reader(detail, idx);
+                                    } else {
+                                        self.open_detail_key(hero.0, &hero.1, None);
+                                    }
                                 } else {
-                                    self.open_detail_key(hero.0, hero.1, None);
+                                    self.open_detail_key(hero.0, &hero.1, None);
                                 }
                             }
                             if ui
@@ -1339,7 +1429,7 @@ impl KomaDeskApp {
                                 )
                                 .clicked()
                             {
-                                self.open_detail_key(hero.0, hero.1, None);
+                                self.open_detail_key(hero.0, &hero.1, None);
                             }
                             for i in 0..featured.len() {
                                 let active = i == self.hero_index;
@@ -1362,7 +1452,7 @@ impl KomaDeskApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (rect, _) =
                             ui.allocate_exact_size(Vec2::new(150.0, 225.0), Sense::hover());
-                        if let Some(tex) = self.texture_for(hero.3, "asset:kurogane", hero.0) {
+                        if let Some(tex) = self.texture_for(&hero.3, &hero.4, hero.0) {
                             ui.painter().image(
                                 tex.id(),
                                 rect,
@@ -1397,7 +1487,49 @@ impl KomaDeskApp {
         ui.horizontal(|ui| {
             section_header(
                 ui,
-                "Trending Catalog",
+                "Trending Today",
+                "Live popularity & fresh chapter drops across sources",
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("Full Charts →").clicked() {
+                    self.view = View::Trending;
+                }
+                if ui.button("Refresh").clicked() {
+                    self.reload_trending();
+                }
+            });
+        });
+        ui.add_space(8.0);
+        if self.trending_loading && live_today.is_empty() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Loading live trending feeds…");
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for entry in live_today.iter().take(6) {
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("#{}", entry.rank))
+                                    .size(11.5)
+                                    .strong()
+                                    .monospace()
+                                    .color(ACCENT_HOVER),
+                            );
+                            ui.label(RichText::new(&entry.reason).size(10.5).color(MUTED));
+                        });
+                        self.draw_manga_card(ui, &entry.manga, 176.0);
+                    });
+                }
+            });
+        }
+        ui.add_space(22.0);
+
+        ui.horizontal(|ui| {
+            section_header(
+                ui,
+                "Browse Catalog",
                 "Live MangaKatana & MangaGeko + indexed MangaHub",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1423,8 +1555,10 @@ impl KomaDeskApp {
         }
 
         // Personalized "Suggested For You" section (genre, author & synopsis scoring)
-        let mut pool = self.browse_items.clone();
-        pool.extend(self.db.cached_all_summaries(160));
+        let mut pool = self.trending_popular.clone();
+        pool.extend(self.trending_latest.clone());
+        pool.extend(self.browse_items.clone());
+        pool.extend(cached_pool);
         let suggestions = suggest::compute_suggestions(&pool, &self.library_entries, None, 6);
         if !suggestions.is_empty() {
             ui.add_space(22.0);
@@ -1453,11 +1587,11 @@ impl KomaDeskApp {
             section_header(
                 ui,
                 "Trending & Popularity Charts",
-                "Ranked across MangaHub, MangaGeko & MangaKatana",
+                "Live popular + latest rankings across MangaHub, MangaGeko & MangaKatana",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("⟳ Refresh").clicked() {
-                    self.reload_browse();
+                if ui.button("⟳ Refresh Live").clicked() {
+                    self.reload_trending();
                 }
             });
         });
@@ -1503,15 +1637,29 @@ impl KomaDeskApp {
         });
         ui.add_space(14.0);
 
-        let mut pool = self.browse_items.clone();
-        pool.extend(self.db.cached_all_summaries(200));
-        let ranked = suggest::rank_trending(&pool, self.trending_timeframe, self.trending_source);
+        if self.trending_loading && self.trending_popular.is_empty() && self.trending_latest.is_empty()
+        {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Fetching live popular & latest feeds from sources…");
+            });
+            return;
+        }
+
+        let cached_pool = self.db.cached_all_summaries(200);
+        let ranked = suggest::rank_trending_feeds(
+            &self.trending_popular,
+            &self.trending_latest,
+            &cached_pool,
+            self.trending_timeframe,
+            self.trending_source,
+        );
 
         if ranked.is_empty() {
             empty_state(
                 ui,
                 "No trending titles yet",
-                "Press Refresh or browse sources to populate live rankings.",
+                "Press Refresh Live to fetch live rankings.",
             );
             return;
         }
@@ -2470,6 +2618,33 @@ impl KomaDeskApp {
             });
         });
 
+        let mut similar_pool = self.trending_popular.clone();
+        similar_pool.extend(self.trending_latest.clone());
+        similar_pool.extend(self.browse_items.clone());
+        similar_pool.extend(self.db.cached_all_summaries(160));
+        let similar =
+            suggest::compute_suggestions(&similar_pool, &self.library_entries, Some(&detail), 6);
+        if !similar.is_empty() {
+            ui.add_space(18.0);
+            section_header(
+                ui,
+                "Suggested Like This",
+                "Recommendations matched by genres, author & synopsis",
+            );
+            ui.horizontal_wrapped(|ui| {
+                for s in &similar {
+                    ui.vertical(|ui| {
+                        self.draw_manga_card(ui, &s.manga, 160.0);
+                        ui.label(
+                            RichText::new(&s.reason)
+                                .size(10.5)
+                                .color(ACCENT_HOVER),
+                        );
+                    });
+                }
+            });
+        }
+
         ui.add_space(18.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Chapters").size(17.0).strong().color(TEXT));
@@ -2582,30 +2757,6 @@ impl KomaDeskApp {
         }
         if total == 0 {
             empty_state(ui, "No chapters found", "Try Refresh Chapters.");
-        }
-
-        let mut pool = self.browse_items.clone();
-        pool.extend(self.db.cached_all_summaries(160));
-        let similar = suggest::compute_suggestions(&pool, &self.library_entries, Some(&detail), 6);
-        if !similar.is_empty() {
-            ui.add_space(22.0);
-            section_header(
-                ui,
-                "Similar Series",
-                "Recommendations matched by genres, author & synopsis",
-            );
-            ui.horizontal_wrapped(|ui| {
-                for s in &similar {
-                    ui.vertical(|ui| {
-                        self.draw_manga_card(ui, &s.manga, 168.0);
-                        ui.label(
-                            RichText::new(&s.reason)
-                                .size(10.5)
-                                .color(ACCENT_HOVER),
-                        );
-                    });
-                }
-            });
         }
     }
 
