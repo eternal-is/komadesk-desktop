@@ -189,10 +189,11 @@ impl Database {
             [],
         )?;
 
-        // Remove any previously seeded hardcoded showcase entries or non-working MangaHub source
+        // Remove all previously seeded hardcoded showcase entries (even if marked in_library)
+        // and any defunct MangaHub entries so Library/Trending/Discover only hold real manga.
         let _ = self.conn.execute("DELETE FROM sources WHERE id = 'mangahub'", []);
         let _ = self.conn.execute(
-            "DELETE FROM manga WHERE (is_showcase = 1 OR source = 'mangahub') AND in_library = 0",
+            "DELETE FROM manga WHERE is_showcase = 1 OR source = 'mangahub'",
             [],
         );
         Ok(())
@@ -879,9 +880,11 @@ impl Database {
         let mut configs: Vec<_> = rows.filter_map(|r| r.ok()).collect();
         configs.sort_by_key(|c| match c.id {
             SourceId::MangaDex => 0,
-            SourceId::MangaHere => 1,
-            SourceId::MangaKatana => 2,
-            SourceId::MangaGeko => 3,
+            SourceId::MangaKatana => 1,
+            SourceId::MangaGeko => 2,
+            SourceId::MangaHere => 3,
+            SourceId::MangaFreak => 4,
+            SourceId::MangaFox => 5,
         });
         configs
     }

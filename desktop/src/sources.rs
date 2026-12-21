@@ -975,6 +975,8 @@ async fn mangageko_pages(
             .value()
             .attr("src")
             .or_else(|| img.value().attr("data-src"))
+            .or_else(|| img.value().attr("data-lazy-src"))
+            .or_else(|| img.value().attr("data-original"))
             .unwrap_or_default();
         if raw.is_empty() {
             continue;
@@ -1149,6 +1151,10 @@ async fn mangadex_get_json(client: &reqwest::Client, url: &str) -> Result<Value>
     let validated = validate_external_url(url)?;
     let resp = client
         .get(validated)
+        .header(
+            "User-Agent",
+            "KomaDesk/1.0 (https://github.com/eternal-is/komadesk-desktop)",
+        )
         .header("Accept", "application/json")
         .send()
         .await?;
@@ -1399,7 +1405,7 @@ async fn fetch_text_with_cookie(
     Ok((text, status, start.elapsed().as_millis()))
 }
 
-fn parse_mangahere_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
+fn parse_dm5_list(html: &str, base_url: &str, source: SourceId) -> Vec<MangaSummary> {
     let document = Html::parse_document(html);
     let item_sel = Selector::parse("ul.manga-list-1-list li, ul.manga-list-4-list li").unwrap();
     let link_sel = Selector::parse("p.manga-list-1-item-title a, p.manga-list-4-item-title a, a[href*='/manga/']").unwrap();
@@ -1419,12 +1425,8 @@ fn parse_mangahere_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
         if slug.is_empty() || !seen.insert(slug.clone()) {
             continue;
         }
-        let title = clean_text(
-            link.value()
-                .attr("title")
-                .unwrap_or_default(),
-        )
-        .if_empty_then(clean_text(&link.text().collect::<String>()));
+        let title = clean_text(link.value().attr("title").unwrap_or_default())
+            .if_empty_then(clean_text(&link.text().collect::<String>()));
         if title.is_empty() {
             continue;
         }
@@ -1434,7 +1436,6 @@ fn parse_mangahere_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
             .and_then(|i| i.value().attr("src").or_else(|| i.value().attr("data-src")))
             .unwrap_or_default();
         let cover = normalize_url(cover_raw, base_url)
-            .replace("http://", "https://")
             .if_empty_then(MangaSummary::fallback_asset(&slug).to_string());
 
         let ch_raw = clean_text(
@@ -1464,7 +1465,7 @@ fn parse_mangahere_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
 
         items.push(MangaSummary {
             id: 0,
-            source: SourceId::MangaHere,
+            source,
             slug: slug.clone(),
             source_url: normalize_url(href, base_url),
             title,
@@ -1488,7 +1489,7 @@ fn parse_mangahere_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
     items
 }
 
-async fn mangahere_browse(
+async fn dm5_browse(
     client: &reqwest::Client,
     config: &SourceConfig,
     mode: &str,
@@ -1507,12 +1508,12 @@ async fn mangahere_browse(
     };
     let (html, status, _) = fetch_text_with_cookie(client, &url, &config.referer_url, "isAdult=1").await?;
     if status >= 400 {
-        return Err(anyhow!("MangaHere HTTP {status}"));
+        return Err(anyhow!("{} HTTP {status}", config.id.name()));
     }
-    Ok(parse_mangahere_list(&html, base))
+    Ok(parse_dm5_list(&html, base, config.id))
 }
 
-async fn mangahere_search(
+async fn dm5_search(
     client: &reqwest::Client,
     config: &SourceConfig,
     query: &str,
@@ -1521,12 +1522,12 @@ async fn mangahere_search(
     let url = format!("{base}/search?title={}", urlencoding(query.trim()));
     let (html, status, _) = fetch_text_with_cookie(client, &url, &config.referer_url, "isAdult=1").await?;
     if status >= 400 {
-        return Err(anyhow!("MangaHere HTTP {status}"));
+        return Err(anyhow!("{} HTTP {status}", config.id.name()));
     }
-    Ok(parse_mangahere_list(&html, base))
+    Ok(parse_dm5_list(&html, base, config.id))
 }
 
-async fn mangahere_detail(
+async fn dm5_detail(
     client: &reqwest::Client,
     config: &SourceConfig,
     slug: &str,
@@ -1535,12 +1536,12 @@ async fn mangahere_detail(
     let url = format!("{base}/manga/{slug}/");
     let (html, status, _) = fetch_text_with_cookie(client, &url, &config.referer_url, "isAdult=1").await?;
     if status >= 400 {
-        return Err(anyhow!("MangaHere HTTP {status}"));
+        return Err(anyhow!("{} HTTP {status}", config.id.name()));
     }
     let document = Html::parse_document(&html);
     let title = first_text(&document, "span.detail-info-right-title-font, h1");
     if title.is_empty() {
-        return Err(anyhow!("MangaHere detail has no title"));
+        return Err(anyhow!("{} detail has no title", config.id.name()));
     }
     let status_raw = first_text(&document, "span.detail-info-right-title-tip").to_ascii_lowercase();
     let status = if status_raw.contains("complete") {
@@ -1555,7 +1556,6 @@ async fn mangahere_detail(
         &first_attr(&document, "img.detail-info-cover-img", "src"),
         base,
     )
-    .replace("http://", "https://")
     .if_empty_then(MangaSummary::fallback_asset(slug).to_string());
     let description = first_text(&document, "p.fullcontent");
 
@@ -1567,7 +1567,6 @@ async fn mangahere_detail(
 
     for a in document.select(&ch_sel) {
         let href = a.value().attr("href").unwrap_or_default();
-        // href looks like /manga/{slug}/c001/1.html or /manga/{slug}/v01/c001/1.html
         let trimmed = href
             .trim_start_matches('/')
             .trim_start_matches("manga/")
@@ -1598,7 +1597,7 @@ async fn mangahere_detail(
             number: num,
             label: format_chapter_label(num, &ch_label_raw),
             title: ch_label_raw,
-            scanlator: "MangaHere".into(),
+            scanlator: config.id.name().into(),
             published_text: published,
             page_count: 0,
             is_read: false,
@@ -1619,7 +1618,7 @@ async fn mangahere_detail(
     Ok(MangaDetail {
         summary: MangaSummary {
             id: 0,
-            source: SourceId::MangaHere,
+            source: config.id,
             slug: slug.to_string(),
             source_url: url,
             title,
@@ -1648,17 +1647,21 @@ async fn mangahere_detail(
     })
 }
 
-async fn mangahere_pages(
+async fn dm5_pages(
     client: &reqwest::Client,
-    _config: &SourceConfig,
+    config: &SourceConfig,
     slug: &str,
     chapter_id: &str,
 ) -> Result<Vec<String>> {
-    let url = format!("https://m.mangahere.cc/roll_manga/{slug}/{chapter_id}/1.html");
+    let mobile_base = match config.id {
+        SourceId::MangaFox => "https://m.fanfox.net",
+        _ => "https://m.mangahere.cc",
+    };
+    let url = format!("{mobile_base}/roll_manga/{slug}/{chapter_id}/1.html");
     let (html, status, _) =
-        fetch_text_with_cookie(client, &url, "https://m.mangahere.cc/", "isAdult=1").await?;
+        fetch_text_with_cookie(client, &url, &format!("{mobile_base}/"), "isAdult=1").await?;
     if status >= 400 {
-        return Err(anyhow!("MangaHere mobile HTTP {status}"));
+        return Err(anyhow!("{} mobile HTTP {status}", config.id.name()));
     }
     let document = Html::parse_document(&html);
     let img_sel = Selector::parse("img[data-original], #viewer img").unwrap();
@@ -1673,13 +1676,271 @@ async fn mangahere_pages(
         if raw.is_empty() || raw.contains("nopicture") || raw.contains("loading") {
             continue;
         }
-        let full = normalize_url(raw, "https://m.mangahere.cc").replace("http://", "https://");
+        let full = normalize_url(raw, mobile_base);
         if seen.insert(full.clone()) {
             pages.push(full);
         }
     }
     if pages.is_empty() {
-        Err(anyhow!("MangaHere returned no pages (chapter may be licensed)"))
+        Err(anyhow!("{} returned no pages (chapter may be licensed)", config.id.name()))
+    } else {
+        Ok(pages)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MangaFreak (ww3.mangafreak.me)
+// ---------------------------------------------------------------------------
+
+fn parse_mangafreak_list(html: &str, base_url: &str) -> Vec<MangaSummary> {
+    let document = Html::parse_document(html);
+    let item_sel = Selector::parse(".list_item, .latest_item, .ranking_item, .manga_search_item").unwrap();
+    let link_sel = Selector::parse("a[href*='/Manga/']").unwrap();
+    let img_sel = Selector::parse("img").unwrap();
+    let ch_sel = Selector::parse(".list_item_info a[href*='/Read1_'], .latest_item a[href*='/Read1_']").unwrap();
+
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for el in document.select(&item_sel) {
+        let Some(link) = el.select(&link_sel).next() else {
+            continue;
+        };
+        let href = link.value().attr("href").unwrap_or_default();
+        let slug = href
+            .split("/Manga/")
+            .nth(1)
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if slug.is_empty() || !seen.insert(slug.clone()) {
+            continue;
+        }
+        let title = el
+            .select(&link_sel)
+            .filter_map(|a| {
+                let t = clean_text(&a.text().collect::<String>());
+                if t.is_empty() { None } else { Some(t) }
+            })
+            .next()
+            .unwrap_or_else(|| slug.replace('_', " "));
+        let cover_raw = el
+            .select(&img_sel)
+            .next()
+            .and_then(|i| i.value().attr("src").or_else(|| i.value().attr("data-src")))
+            .unwrap_or_default();
+        let cover = normalize_url(cover_raw, base_url).if_empty_then(format!(
+            "https://images.mangafreak.me/mangas/{0}/{0}_1.jpg",
+            slug.to_ascii_lowercase()
+        ));
+        let ch_raw = clean_text(
+            &el.select(&ch_sel)
+                .next()
+                .map(|c| c.text().collect::<String>())
+                .unwrap_or_default(),
+        );
+        let ch_num = extract_chapter_number(&ch_raw);
+        let latest_text = if ch_num > 0.0 {
+            format_chapter_label(ch_num, &ch_raw)
+        } else {
+            "Latest".into()
+        };
+
+        items.push(MangaSummary {
+            id: 0,
+            source: SourceId::MangaFreak,
+            slug: slug.clone(),
+            source_url: normalize_url(href, base_url),
+            title,
+            cover_url: cover,
+            fallback_cover: MangaSummary::fallback_asset(&slug).to_string(),
+            author: String::new(),
+            status: "Ongoing".into(),
+            format: "Manga".into(),
+            genres: Vec::new(),
+            rating: 4.6,
+            latest_chapter_text: latest_text,
+            latest_chapter_num: ch_num,
+            description: String::new(),
+            in_library: false,
+            reading_status: crate::models::ReadingStatus::Reading,
+            unread_count: 0,
+            is_live: true,
+            updated_text: String::new(),
+        });
+    }
+    items
+}
+
+async fn mangafreak_browse(
+    client: &reqwest::Client,
+    config: &SourceConfig,
+    mode: &str,
+    page: u32,
+) -> Result<Vec<MangaSummary>> {
+    let base = config.base_url.trim_end_matches('/');
+    let url = if mode == "latest" {
+        format!("{base}/Latest_Releases/{page}")
+    } else {
+        format!("{base}/Mangalist/All/{page}")
+    };
+    let (html, status, _) = fetch_text(client, &url, &config.referer_url).await?;
+    if status >= 400 {
+        return Err(anyhow!("MangaFreak HTTP {status}"));
+    }
+    Ok(parse_mangafreak_list(&html, base))
+}
+
+async fn mangafreak_search(
+    client: &reqwest::Client,
+    config: &SourceConfig,
+    query: &str,
+) -> Result<Vec<MangaSummary>> {
+    let base = config.base_url.trim_end_matches('/');
+    let url = format!("{base}/Find/{}", urlencoding(query.trim()));
+    let (html, status, _) = fetch_text(client, &url, &config.referer_url).await?;
+    if status >= 400 {
+        return Err(anyhow!("MangaFreak HTTP {status}"));
+    }
+    Ok(parse_mangafreak_list(&html, base))
+}
+
+async fn mangafreak_detail(
+    client: &reqwest::Client,
+    config: &SourceConfig,
+    slug: &str,
+) -> Result<MangaDetail> {
+    let base = config.base_url.trim_end_matches('/');
+    let url = format!("{base}/Manga/{slug}");
+    let (html, status, _) = fetch_text(client, &url, &config.referer_url).await?;
+    if status >= 400 {
+        return Err(anyhow!("MangaFreak HTTP {status}"));
+    }
+    let document = Html::parse_document(&html);
+    let title = first_text(&document, ".manga_series_data h1, h1");
+    if title.is_empty() {
+        return Err(anyhow!("MangaFreak detail has no title"));
+    }
+    let cover = normalize_url(
+        &first_attr(&document, ".manga_series_image img", "src"),
+        base,
+    )
+    .if_empty_then(MangaSummary::fallback_asset(slug).to_string());
+    let description = first_text(&document, ".manga_series_description p");
+    let genres = all_text(&document, ".series_sub_genre_list a");
+
+    let row_sel = Selector::parse(".manga_series_list tr, a[href*='/Read1_']").unwrap();
+    let a_sel = Selector::parse("a[href*='/Read1_']").unwrap();
+    let mut chapters = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for el in document.select(&row_sel) {
+        let a = if el.value().name() == "a" {
+            el
+        } else if let Some(found) = el.select(&a_sel).next() {
+            found
+        } else {
+            continue;
+        };
+        let href = a.value().attr("href").unwrap_or_default();
+        let ext_id = href.trim_start_matches('/').to_string();
+        if !ext_id.starts_with("Read1_") || !seen.insert(ext_id.clone()) {
+            continue;
+        }
+        let ch_text = clean_text(&a.text().collect::<String>());
+        let num = extract_chapter_number(&ch_text);
+        chapters.push(Chapter {
+            id: 0,
+            manga_id: 0,
+            external_id: ext_id,
+            source_url: normalize_url(href, base),
+            number: num,
+            label: format_chapter_label(num, &ch_text),
+            title: ch_text,
+            scanlator: "MangaFreak".into(),
+            published_text: String::new(),
+            page_count: 0,
+            is_read: false,
+            pages_cache: Vec::new(),
+        });
+    }
+    chapters.sort_by(|a, b| {
+        b.number
+            .partial_cmp(&a.number)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let latest_num = chapters.first().map(|c| c.number).unwrap_or(0.0);
+    let latest_text = chapters
+        .first()
+        .map(|c| c.label.clone())
+        .unwrap_or_else(|| "Latest".into());
+
+    Ok(MangaDetail {
+        summary: MangaSummary {
+            id: 0,
+            source: SourceId::MangaFreak,
+            slug: slug.to_string(),
+            source_url: url,
+            title,
+            cover_url: cover,
+            fallback_cover: MangaSummary::fallback_asset(slug).to_string(),
+            author: String::new(),
+            status: "Ongoing".into(),
+            format: "Manga".into(),
+            genres,
+            rating: 4.6,
+            latest_chapter_text: latest_text,
+            latest_chapter_num: latest_num,
+            description,
+            in_library: false,
+            reading_status: crate::models::ReadingStatus::Reading,
+            unread_count: 0,
+            is_live: true,
+            updated_text: String::new(),
+        },
+        alt_titles: String::new(),
+        artist: String::new(),
+        year: None,
+        chapters,
+        live_mode: "live".into(),
+        live_message: String::new(),
+    })
+}
+
+async fn mangafreak_pages(
+    client: &reqwest::Client,
+    config: &SourceConfig,
+    chapter_id: &str,
+) -> Result<Vec<String>> {
+    let base = config.base_url.trim_end_matches('/');
+    let url = format!("{base}/{}", chapter_id.trim_start_matches('/'));
+    let (html, status, _) = fetch_text(client, &url, &config.referer_url).await?;
+    if status >= 400 {
+        return Err(anyhow!("MangaFreak HTTP {status}"));
+    }
+    let document = Html::parse_document(&html);
+    let img_sel = Selector::parse("img#gohere, .read_image img, img[src*='images.mangafreak']").unwrap();
+    let mut pages = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for img in document.select(&img_sel) {
+        let raw = img
+            .value()
+            .attr("src")
+            .or_else(|| img.value().attr("data-src"))
+            .unwrap_or_default();
+        if raw.is_empty() || raw.contains("logo") || raw.contains("banner") {
+            continue;
+        }
+        let full = normalize_url(raw, base);
+        if seen.insert(full.clone()) {
+            pages.push(full);
+        }
+    }
+    if pages.is_empty() {
+        Err(anyhow!("no images in MangaFreak chapter"))
     } else {
         Ok(pages)
     }
@@ -1697,9 +1958,10 @@ pub async fn browse(
 ) -> Result<Vec<MangaSummary>> {
     match config.id {
         SourceId::MangaDex => mangadex_browse(client, config, mode, page).await,
-        SourceId::MangaHere => mangahere_browse(client, config, mode, page).await,
         SourceId::MangaKatana => mangakatana_browse(client, config, mode, page).await,
         SourceId::MangaGeko => mangageko_browse(client, config, mode, page).await,
+        SourceId::MangaHere | SourceId::MangaFox => dm5_browse(client, config, mode, page).await,
+        SourceId::MangaFreak => mangafreak_browse(client, config, mode, page).await,
     }
 }
 
@@ -1710,9 +1972,10 @@ pub async fn search(
 ) -> Result<Vec<MangaSummary>> {
     match config.id {
         SourceId::MangaDex => mangadex_search(client, config, query).await,
-        SourceId::MangaHere => mangahere_search(client, config, query).await,
         SourceId::MangaKatana => mangakatana_search(client, config, query).await,
         SourceId::MangaGeko => mangageko_search(client, config, query).await,
+        SourceId::MangaHere | SourceId::MangaFox => dm5_search(client, config, query).await,
+        SourceId::MangaFreak => mangafreak_search(client, config, query).await,
     }
 }
 
@@ -1723,9 +1986,10 @@ pub async fn detail(
 ) -> Result<MangaDetail> {
     match config.id {
         SourceId::MangaDex => mangadex_detail(client, config, slug).await,
-        SourceId::MangaHere => mangahere_detail(client, config, slug).await,
         SourceId::MangaKatana => mangakatana_detail(client, config, slug).await,
         SourceId::MangaGeko => mangageko_detail(client, config, slug).await,
+        SourceId::MangaHere | SourceId::MangaFox => dm5_detail(client, config, slug).await,
+        SourceId::MangaFreak => mangafreak_detail(client, config, slug).await,
     }
 }
 
@@ -1737,19 +2001,39 @@ pub async fn pages(
 ) -> Result<Vec<String>> {
     match config.id {
         SourceId::MangaDex => mangadex_pages(client, config, chapter_id).await,
-        SourceId::MangaHere => mangahere_pages(client, config, slug, chapter_id).await,
         SourceId::MangaKatana => mangakatana_pages(client, config, slug, chapter_id).await,
         SourceId::MangaGeko => mangageko_pages(client, config, chapter_id).await,
+        SourceId::MangaHere | SourceId::MangaFox => {
+            dm5_pages(client, config, slug, chapter_id).await
+        }
+        SourceId::MangaFreak => mangafreak_pages(client, config, chapter_id).await,
     }
 }
 
 pub async fn ping(client: &reqwest::Client, mut config: SourceConfig) -> SourceConfig {
     let start = Instant::now();
+    if config.id == SourceId::MangaDex {
+        match mangadex_get_json(client, "https://api.mangadex.org/manga?limit=1").await {
+            Ok(_) => {
+                config.latency_ms = start.elapsed().as_millis() as i64;
+                config.status = "online".into();
+                config.status_note = "HTTP 200 — MangaDex API verified".into();
+            }
+            Err(err) => {
+                config.latency_ms = start.elapsed().as_millis() as i64;
+                config.status = "offline".into();
+                config.status_note = err.to_string();
+            }
+        }
+        return config;
+    }
     let test_url = match config.id {
-        SourceId::MangaDex => "https://api.mangadex.org/ping".to_string(),
-        SourceId::MangaHere => format!("{}/directory/", config.base_url.trim_end_matches('/')),
+        SourceId::MangaHere | SourceId::MangaFox => {
+            format!("{}/directory/", config.base_url.trim_end_matches('/'))
+        }
         SourceId::MangaGeko => format!("{}/jumbo/manga/", config.base_url.trim_end_matches('/')),
-        SourceId::MangaKatana => config.base_url.clone(),
+        SourceId::MangaFreak => format!("{}/Mangalist/All/1", config.base_url.trim_end_matches('/')),
+        SourceId::MangaKatana | SourceId::MangaDex => config.base_url.clone(),
     };
     match fetch_text(client, &test_url, &config.referer_url).await {
         Ok((_, status, latency)) => {
@@ -1784,6 +2068,18 @@ pub fn parse_direct_url(input: &str) -> Option<(SourceId, String)> {
         let uuid = path_parts.get(idx + 1)?.to_string();
         return Some((SourceId::MangaDex, uuid));
     }
+    if host.contains("mangafreak") {
+        let slug = url
+            .path()
+            .split("/Manga/")
+            .nth(1)
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .to_string();
+        if !slug.is_empty() {
+            return Some((SourceId::MangaFreak, slug));
+        }
+    }
     let slug = slug_from_href(url.path());
     if slug.is_empty() {
         return None;
@@ -1794,6 +2090,8 @@ pub fn parse_direct_url(input: &str) -> Option<(SourceId, String)> {
         SourceId::MangaGeko
     } else if host.contains("mangahere") {
         SourceId::MangaHere
+    } else if host.contains("fanfox") || host.contains("mangafox") {
+        SourceId::MangaFox
     } else {
         return None;
     };

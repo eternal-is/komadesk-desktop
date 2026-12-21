@@ -3,36 +3,44 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SourceId {
     MangaDex,
-    MangaHere,
     MangaKatana,
     MangaGeko,
+    MangaHere,
+    MangaFreak,
+    MangaFox,
 }
 
 impl SourceId {
-    pub fn all() -> [SourceId; 4] {
+    pub fn all() -> [SourceId; 6] {
         [
             SourceId::MangaDex,
-            SourceId::MangaHere,
             SourceId::MangaKatana,
             SourceId::MangaGeko,
+            SourceId::MangaHere,
+            SourceId::MangaFreak,
+            SourceId::MangaFox,
         ]
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             SourceId::MangaDex => "mangadex",
-            SourceId::MangaHere => "mangahere",
             SourceId::MangaKatana => "mangakatana",
             SourceId::MangaGeko => "mangageko",
+            SourceId::MangaHere => "mangahere",
+            SourceId::MangaFreak => "mangafreak",
+            SourceId::MangaFox => "mangafox",
         }
     }
 
     pub fn from_str(value: &str) -> Option<Self> {
         match value.to_ascii_lowercase().as_str() {
             "mangadex" => Some(SourceId::MangaDex),
-            "mangahere" => Some(SourceId::MangaHere),
             "mangakatana" | "mangakakatana" => Some(SourceId::MangaKatana),
             "mangageko" => Some(SourceId::MangaGeko),
+            "mangahere" => Some(SourceId::MangaHere),
+            "mangafreak" => Some(SourceId::MangaFreak),
+            "mangafox" | "fanfox" => Some(SourceId::MangaFox),
             _ => None,
         }
     }
@@ -40,54 +48,66 @@ impl SourceId {
     pub fn name(self) -> &'static str {
         match self {
             SourceId::MangaDex => "MangaDex",
-            SourceId::MangaHere => "MangaHere",
             SourceId::MangaKatana => "MangaKatana",
             SourceId::MangaGeko => "MangaGeko",
+            SourceId::MangaHere => "MangaHere",
+            SourceId::MangaFreak => "MangaFreak",
+            SourceId::MangaFox => "MangaFox",
         }
     }
 
     pub fn badge(self) -> &'static str {
         match self {
             SourceId::MangaDex => "MD",
-            SourceId::MangaHere => "MH",
             SourceId::MangaKatana => "MK",
             SourceId::MangaGeko => "MG",
+            SourceId::MangaHere => "MH",
+            SourceId::MangaFreak => "MF",
+            SourceId::MangaFox => "FX",
         }
     }
 
     pub fn alias(self) -> &'static str {
         match self {
             SourceId::MangaDex => "api.mangadex.org",
-            SourceId::MangaHere => "mangahere.cc",
             SourceId::MangaKatana => "mangakatana.com",
             SourceId::MangaGeko => "mgeko.cc",
+            SourceId::MangaHere => "mangahere.cc",
+            SourceId::MangaFreak => "ww3.mangafreak.me",
+            SourceId::MangaFox => "fanfox.net",
         }
     }
 
     pub fn base_url(self) -> &'static str {
         match self {
             SourceId::MangaDex => "https://mangadex.org",
-            SourceId::MangaHere => "https://www.mangahere.cc",
             SourceId::MangaKatana => "https://mangakatana.com",
             SourceId::MangaGeko => "https://www.mgeko.cc",
+            SourceId::MangaHere => "https://www.mangahere.cc",
+            SourceId::MangaFreak => "https://ww3.mangafreak.me",
+            SourceId::MangaFox => "https://fanfox.net",
         }
     }
 
     pub fn referer(self) -> &'static str {
         match self {
             SourceId::MangaDex => "https://mangadex.org/",
-            SourceId::MangaHere => "https://www.mangahere.cc/",
             SourceId::MangaKatana => "https://mangakatana.com/",
             SourceId::MangaGeko => "https://www.mgeko.cc/",
+            SourceId::MangaHere => "https://www.mangahere.cc/",
+            SourceId::MangaFreak => "https://ww3.mangafreak.me/",
+            SourceId::MangaFox => "https://fanfox.net/",
         }
     }
 
     pub fn accent_rgb(self) -> [u8; 3] {
         match self {
             SourceId::MangaDex => [255, 103, 64],
-            SourceId::MangaHere => [236, 72, 153],
             SourceId::MangaKatana => [56, 189, 248],
             SourceId::MangaGeko => [34, 197, 94],
+            SourceId::MangaHere => [236, 72, 153],
+            SourceId::MangaFreak => [168, 85, 247],
+            SourceId::MangaFox => [245, 158, 11],
         }
     }
 }

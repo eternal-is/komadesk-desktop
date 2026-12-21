@@ -1029,7 +1029,7 @@ impl KomaDeskApp {
                     }
                     if ui
                         .button("Open URL")
-                        .on_hover_text("Paste a mangadex.org, mangahere.cc, mangakatana.com, or mgeko.cc URL")
+                        .on_hover_text("Paste a mangadex.org, mangakatana.com, mgeko.cc, mangahere.cc, mangafreak.me, or fanfox.net URL")
                         .clicked()
                     {
                         self.submit_search();
@@ -1182,10 +1182,16 @@ impl KomaDeskApp {
                         DIM,
                     );
                 }
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
                 painter.rect_stroke(
                     rect,
                     Rounding::same(10),
-                    Stroke::new(1.0_f32, if response.hovered() { ACCENT } else { BORDER }),
+                    Stroke::new(
+                        if response.hovered() { 1.6_f32 } else { 1.0_f32 },
+                        if response.hovered() { ACCENT_HOVER } else { BORDER },
+                    ),
                     egui::StrokeKind::Outside,
                 );
                 let badge_rect = Rect::from_min_size(
@@ -1523,7 +1529,7 @@ impl KomaDeskApp {
             section_header(
                 ui,
                 "Browse Catalog",
-                "Live MangaDex, MangaHere, MangaKatana & MangaGeko",
+                "Live MangaDex, MangaKatana, MangaGeko, MangaHere, MangaFreak & MangaFox",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Explore all →").clicked() {
@@ -1580,7 +1586,7 @@ impl KomaDeskApp {
             section_header(
                 ui,
                 "Trending & Popularity Charts",
-                "Live popular + latest rankings across MangaDex, MangaHere, MangaKatana & MangaGeko",
+                "Live popular + latest rankings across all 6 sources",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("⟳ Refresh Live").clicked() {
@@ -2302,7 +2308,7 @@ impl KomaDeskApp {
             let _ = self.worker.jobs.send(Job::Ping {
                 configs: self.source_configs.clone(),
             });
-            self.toast("Testing MangaDex, MangaHere, MangaKatana & MangaGeko…");
+            self.toast("Testing all 6 live sources…");
         }
         ui.add_space(12.0);
 
